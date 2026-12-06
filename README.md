@@ -7,17 +7,6 @@ AI. See [DESIGN.md](DESIGN.md) for the full design.
 **To install it, follow [INSTALL.md](INSTALL.md)** (about 10 minutes, no terminal needed).
 Privacy: [PRIVACY.md](PRIVACY.md). The rest of this page is for developers.
 
-## Status
-
-| Milestone | State |
-| --- | --- |
-| M1: Core (TypeScript + WXT skeleton, YouTube module, No Shorts, tests) | ✅ Done |
-| M2: Focus mode (Setup page, AI queue, sorting, category bar, Load more) | ✅ Done |
-| M3: Companion + Ask video (Go companion, answers from captions, Stop) | ✅ Done |
-| Watch time per category in the popup; all settings on the Setup and settings page | ✅ Done |
-| M4: Spoken answers (voice picker) and conversation memory per video | ✅ Done |
-| M5: Installers and store release | Next |
-
 ## Use it now
 
 ```bash
