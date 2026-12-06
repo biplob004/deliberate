@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="manifest.open_in_tab" content="true" />
+    <title>Deliberate setup</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Deliberate</h1>
+        <p class="lede">Watch YouTube on purpose. Finish the steps below to turn on Focus mode.</p>
+      </header>
+
+      <section aria-labelledby="setup-h">
+        <h2 id="setup-h">Setup</h2>
+        <ol class="checklist" id="checklist">
+          <li data-step="ollama">
+            <span class="dot" aria-hidden="true"></span>
+            <div class="body">
+              <strong>Ollama is running</strong>
+              <p class="detail">Ollama runs the AI model on your computer.</p>
+              <div class="actions"></div>
+            </div>
+          </li>
+          <li data-step="model">
+            <span class="dot" aria-hidden="true"></span>
+            <div class="body">
+              <strong>AI model downloaded</strong>
+              <p class="detail">About 2 GB, downloaded once.</p>
+              <div class="actions"></div>
+              <progress hidden max="1"></progress>
+            </div>
+          </li>
+          <li data-step="speed">
+            <span class="dot" aria-hidden="true"></span>
+            <div class="body">
+              <strong>Speed check</strong>
+              <p class="detail">Sorts three sample videos to see how fast your computer is.</p>
+              <div class="actions"></div>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="focus-h">
+        <h2 id="focus-h">Focus mode</h2>
+        <form id="settings" novalidate>
+          <label class="switch">
+            <input type="checkbox" id="focusMode" />
+            <span>
+              <strong>Hide thumbnails and titles until I pick a category</strong>
+              <small>Videos are sorted on your computer. Endless scrolling is turned off.</small>
+            </span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" id="lightMode" />
+            <span>
+              <strong>Light mode</strong>
+              <small>Sort by title only, without looking at thumbnails. Much faster without a GPU.</small>
+            </span>
+          </label>
+
+          <label class="field" for="categories">Categories, one per line</label>
+          <textarea id="categories" rows="11" spellcheck="false"></textarea>
+          <p class="hint">Keep an "Other" category. Changing the list sorts every video again.</p>
+
+          <details>
+            <summary>Advanced</summary>
+            <label class="field" for="ollamaUrl">Ollama address</label>
+            <input type="url" id="ollamaUrl" spellcheck="false" />
+            <label class="field" for="model">Model</label>
+            <input type="text" id="model" spellcheck="false" />
+          </details>
+
+          <div class="row">
+            <button type="submit" class="primary">Save</button>
+            <button type="button" id="clearCache">Sort all videos again</button>
+            <span class="status" id="status" role="status"></span>
+          </div>
+        </form>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

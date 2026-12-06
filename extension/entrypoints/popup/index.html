@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Deliberate</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Deliberate</h1>
+      <p class="tag">Watch YouTube on purpose.</p>
+    </header>
+
+    <section>
+      <label class="row">
+        <span>
+          <strong>Focus mode</strong>
+          <small>Hide thumbnails and titles until you pick a category</small>
+        </span>
+        <input type="checkbox" id="focusMode" role="switch" />
+      </label>
+      <label class="row">
+        <span>
+          <strong>Hide Shorts</strong>
+          <small>Shelves, tabs, sidebar entries and Short cards</small>
+        </span>
+        <input type="checkbox" id="hideShorts" role="switch" />
+      </label>
+      <label class="row">
+        <span>
+          <strong>Open Shorts in the normal player</strong>
+          <small>Links to /shorts/ play as regular videos</small>
+        </span>
+        <input type="checkbox" id="redirectShorts" role="switch" />
+      </label>
+    </section>
+
+    <button id="setup" type="button">Setup and settings</button>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
