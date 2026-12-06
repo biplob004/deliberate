@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="manifest.open_in_tab" content="true" />
-    <title>Deliberate setup</title>
+    <title>Deliberate settings</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
@@ -52,6 +52,43 @@
             </div>
           </li>
         </ol>
+      </section>
+
+      <section aria-labelledby="shorts-h">
+        <h2 id="shorts-h">Shorts</h2>
+        <div class="card">
+          <label class="switch">
+            <input type="checkbox" id="hideShorts" />
+            <span>
+              <strong>Hide Shorts</strong>
+              <small>Shelves, tabs, sidebar entries and Short cards.</small>
+            </span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" id="redirectShorts" />
+            <span>
+              <strong>Open Shorts in the normal player</strong>
+              <small>Links to /shorts/ play as regular videos. Only applies while Shorts are hidden.</small>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section aria-labelledby="watch-h">
+        <h2 id="watch-h">Watch time</h2>
+        <div class="card">
+          <label class="switch">
+            <input type="checkbox" id="trackWatchTime" />
+            <span>
+              <strong>Count how long I watch each category</strong>
+              <small>Only time a video is actually playing, without ads. Kept for 90 days, only on this computer. See it in the toolbar popup.</small>
+            </span>
+          </label>
+          <div class="row">
+            <button type="button" id="clearWatch">Clear watch history</button>
+            <span class="status" id="watchStatus" role="status"></span>
+          </div>
+        </div>
       </section>
 
       <section aria-labelledby="focus-h">

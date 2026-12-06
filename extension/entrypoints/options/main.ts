@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { Ollama, compareVersions } from '@/lib/ollama';
 import { send } from '@/lib/messages';
 import * as settings from '@/lib/settings';
+import { watchLog } from '@/lib/watchtime';
 
 type StepState = 'ok' | 'todo' | 'error' | 'working' | 'idle';
 const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -261,6 +262,51 @@ form.addEventListener('submit', async (e) => {
 $('#clearCache').addEventListener('click', async () => {
   await send('clear-cache', {});
   flash('Done. Refresh YouTube to sort its videos again.');
+});
+
+// ---- Shorts and watch time: switches save immediately ----
+
+function bindSwitch(id: string, item: { getValue(): Promise<boolean>; setValue(v: boolean): Promise<void> }, after?: () => void) {
+  const box = $<HTMLInputElement>(`#${id}`);
+  void item.getValue().then((v) => {
+    box.checked = v;
+    after?.();
+  });
+  box.addEventListener('change', () => void item.setValue(box.checked).then(() => {
+    flash('Saved');
+    after?.();
+  }));
+}
+
+const syncRedirect = () => {
+  const redirect = $<HTMLInputElement>('#redirectShorts');
+  redirect.disabled = !$<HTMLInputElement>('#hideShorts').checked;
+  redirect.closest('label')!.style.opacity = redirect.disabled ? '0.55' : '';
+};
+bindSwitch('hideShorts', settings.hideShorts, syncRedirect);
+bindSwitch('redirectShorts', settings.redirectShorts, syncRedirect);
+bindSwitch('trackWatchTime', settings.trackWatchTime);
+
+// Two clicks to clear, so one stray click can't wipe 90 days of history.
+const clearBtn = $<HTMLButtonElement>('#clearWatch');
+let confirmTimer: ReturnType<typeof setTimeout> | undefined;
+clearBtn.addEventListener('click', async () => {
+  const status = $('#watchStatus');
+  if (!clearBtn.classList.contains('danger')) {
+    clearBtn.classList.add('danger');
+    clearBtn.textContent = 'Click again to clear all watch history';
+    confirmTimer = setTimeout(() => {
+      clearBtn.classList.remove('danger');
+      clearBtn.textContent = 'Clear watch history';
+    }, 4000);
+    return;
+  }
+  clearTimeout(confirmTimer);
+  await watchLog.setValue({});
+  clearBtn.classList.remove('danger');
+  clearBtn.textContent = 'Clear watch history';
+  status.textContent = 'Watch history cleared.';
+  setTimeout(() => (status.textContent = ''), 2500);
 });
 
 void loadForm();

@@ -11,6 +11,7 @@ AI. See [DESIGN.md](DESIGN.md) for the full design.
 | M1: Core (TypeScript + WXT skeleton, YouTube module, No Shorts, tests) | ✅ Done |
 | M2: Focus mode (Setup page, AI queue, sorting, category bar, Load more) | ✅ Done |
 | M3: Companion + Ask video (Go companion, captions → audio fallback, text answers, Stop) | ✅ Done |
+| Watch time per category in the popup; all settings on the Setup and settings page | ✅ Done |
 | M4: Voice + conversation memory | Next |
 | M5: Installers and store release | Planned |
 
@@ -71,8 +72,9 @@ extension/
 │   ├── shorts.content/        hides Shorts, rewrites and tags Shorts links
 │   ├── focus.content/         masks cards, category bar, Load more
 │   ├── ask.content/           Ask buttons and the Ask panel
-│   ├── options/               Setup checklist + Focus settings
-│   └── popup/                 quick switches
+│   ├── watchtime.content/     counts playing time of the watched video per category
+│   ├── options/               Setup checklist + every setting
+│   └── popup/                 watch time per category (today / 7 / 30 days)
 ├── lib/
 │   ├── youtube.ts             the only file that knows YouTube's page structure
 │   ├── settings.ts            typed settings
@@ -83,6 +85,7 @@ extension/
 │   ├── ask.ts                 Ask pipeline: transcript → (notes) → answer
 │   ├── budget.ts              fitting long transcripts into the model's context
 │   ├── companion.ts           Native Messaging client for the companion
+│   ├── watchtime.ts           watch-time log: per day, per category, 90 days
 │   └── messages.ts            typed messages between the extension's parts
 ├── public/rules/              declarativeNetRequest redirect rule
 ├── tests/                     Vitest unit tests + saved YouTube pages

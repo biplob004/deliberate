@@ -18,11 +18,12 @@ function visibleShorts(page: Page) {
   );
 }
 
+/** Visible normal video results, in either of YouTube's card formats. */
 function visibleVideos(page: Page) {
   return page.evaluate(
     () =>
-      [...document.querySelectorAll('ytd-video-renderer')].filter(
-        (el) => el.checkVisibility() && !el.querySelector('a[data-deliberate-short]'),
+      [...document.querySelectorAll('ytd-video-renderer, ytd-item-section-renderer > #contents > yt-lockup-view-model')].filter(
+        (el) => el.checkVisibility() && el.querySelector('a[href*="/watch?v="]') && !el.querySelector('a[data-deliberate-short]'),
       ).length,
   );
 }
@@ -40,7 +41,9 @@ test('search results show videos but no Shorts', async ({ context }) => {
   test.skip(shortsInPage === 0, 'YouTube served no Shorts shelf for this search');
 
   expect(await visibleShorts(page)).toBe(0);
-  expect(await visibleVideos(page)).toBeGreaterThanOrEqual(5);
+  // Results keep rendering for a few seconds; wait for them rather than sampling once.
+  await expect.poll(() => visibleVideos(page), { timeout: 15_000 }).toBeGreaterThanOrEqual(5);
+  expect(await visibleShorts(page)).toBe(0);
   const chip = page.locator('yt-chip-cloud-chip-renderer', { hasText: /^Shorts$/ });
   if (await chip.count()) await expect(chip.first()).toBeHidden();
 });
@@ -52,17 +55,17 @@ test('a /shorts/ URL opens in the normal player', async ({ context, extensionId 
   await expect(page).toHaveURL(/\/watch\?v=aircAruvnKk/);
 });
 
-test('turning "Hide Shorts" off in the popup shows them again', async ({ context, extensionId }) => {
+test('turning "Hide Shorts" off in settings shows them again', async ({ context, extensionId }) => {
   const page = await context.newPage();
   await loadSearch(page);
   test.skip((await page.locator('ytm-shorts-lockup-view-model').count()) === 0, 'no Shorts shelf served');
   expect(await visibleShorts(page)).toBe(0);
 
-  const popup = await context.newPage();
-  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
-  await expect(popup.locator('#hideShorts')).toBeChecked();
-  await popup.locator('#hideShorts').uncheck();
-  await expect(popup.locator('#redirectShorts')).toBeDisabled();
+  const settings = await context.newPage();
+  await settings.goto(`chrome-extension://${extensionId}/options.html`);
+  await expect(settings.locator('#hideShorts')).toBeChecked();
+  await settings.locator('#hideShorts').uncheck();
+  await expect(settings.locator('#redirectShorts')).toBeDisabled();
 
   await page.bringToFront();
   await expect.poll(() => visibleShorts(page), { timeout: 10_000 }).toBeGreaterThan(0);

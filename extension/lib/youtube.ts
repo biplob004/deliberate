@@ -224,3 +224,33 @@ export function findCards(root: ParentNode): Card[] {
   }
   return cards;
 }
+
+// ---- watch page ----
+
+export interface WatchPage {
+  id: string;
+  title: string;
+  channel: string;
+}
+
+/** The video on the current watch page, once YouTube has filled in its title. */
+export function readWatchPage(doc: Document = document): WatchPage | null {
+  const loc = doc.location;
+  if (!loc || loc.pathname !== '/watch') return null;
+  const id = new URLSearchParams(loc.search).get('v');
+  if (!id || !VIDEO_ID.test(id)) return null;
+  const title = clean(doc.querySelector('ytd-watch-metadata h1, #title h1')?.textContent);
+  if (!title) return null;
+  const channel = clean(doc.querySelector('ytd-watch-metadata ytd-channel-name a, #owner ytd-channel-name a')?.textContent);
+  return { id, title, channel };
+}
+
+/** The main player's <video> element. */
+export function mainVideo(doc: Document = document): HTMLVideoElement | null {
+  return doc.querySelector<HTMLVideoElement>('#movie_player video, .html5-video-player video');
+}
+
+/** True while YouTube is playing an ad in the main player (ads don't count as watch time). */
+export function isAdPlaying(doc: Document = document): boolean {
+  return doc.querySelector('.html5-video-player.ad-showing, .html5-video-player.ad-interrupting') !== null;
+}

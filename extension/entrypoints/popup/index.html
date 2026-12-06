@@ -11,28 +11,18 @@
       <p class="tag">Watch YouTube on purpose.</p>
     </header>
 
-    <section>
-      <label class="row">
-        <span>
-          <strong>Focus mode</strong>
-          <small>Hide thumbnails and titles until you pick a category</small>
-        </span>
-        <input type="checkbox" id="focusMode" role="switch" />
-      </label>
-      <label class="row">
-        <span>
-          <strong>Hide Shorts</strong>
-          <small>Shelves, tabs, sidebar entries and Short cards</small>
-        </span>
-        <input type="checkbox" id="hideShorts" role="switch" />
-      </label>
-      <label class="row">
-        <span>
-          <strong>Open Shorts in the normal player</strong>
-          <small>Links to /shorts/ play as regular videos</small>
-        </span>
-        <input type="checkbox" id="redirectShorts" role="switch" />
-      </label>
+    <section class="stats" aria-labelledby="stats-h">
+      <div class="stats-head">
+        <h2 id="stats-h">Watch time</h2>
+        <div class="range" role="tablist" aria-label="Time range">
+          <button role="tab" data-range="today">Today</button>
+          <button role="tab" data-range="week">7 days</button>
+          <button role="tab" data-range="month">30 days</button>
+        </div>
+      </div>
+      <p class="total"><span id="total">0s</span> <small id="total-label">watched today</small></p>
+      <ol class="bars" id="bars" aria-label="Watch time by category"></ol>
+      <p class="empty" id="empty" hidden></p>
     </section>
 
     <button id="setup" type="button">Setup and settings</button>

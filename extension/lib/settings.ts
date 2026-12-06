@@ -36,6 +36,14 @@ export const lightMode = storage.defineItem<boolean>('sync:lightMode', { fallbac
 /** The category currently shown. Shared by all tabs and kept across refreshes. */
 export const activeCategory = storage.defineItem<string | null>('local:activeCategory', { fallback: null });
 
+// ---- Watch time ----
+
+/** Count how long videos of each category are watched (stored only on this computer). */
+export const trackWatchTime = storage.defineItem<boolean>('sync:trackWatchTime', { fallback: true });
+
+/** Which range the popup shows. */
+export const statsRange = storage.defineItem<'today' | 'week' | 'month'>('local:statsRange', { fallback: 'today' });
+
 // ---- AI ----
 
 export const ollamaUrl = storage.defineItem<string>('sync:ollamaUrl', { fallback: 'http://127.0.0.1:11434' });

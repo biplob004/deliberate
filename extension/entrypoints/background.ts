@@ -4,6 +4,7 @@ import { hideShorts, redirectShorts } from '@/lib/settings';
 import { classify, clearCache, speedTest } from '@/lib/classifier';
 import { AiError } from '@/lib/ollama';
 import { ASK_PORT, handle } from '@/lib/messages';
+import { recordWatchTime } from '@/lib/watchtime';
 import { ask, type AskRequest } from '@/lib/ask';
 import { companion, CompanionError } from '@/lib/companion';
 
@@ -50,6 +51,10 @@ export default defineBackground(() => {
     },
     async 'open-setup'() {
       await browser.runtime.openOptionsPage();
+      return { ok: true };
+    },
+    async 'watch-time'({ day, category, seconds }) {
+      await recordWatchTime(day, category, seconds);
       return { ok: true };
     },
     async 'companion-status'() {

@@ -22,6 +22,7 @@ export interface Messages {
       | { state: 'ok'; version: string; tools: ToolStatus }
       | { state: 'permission' | 'missing' | 'error'; msg: string };
   };
+  'watch-time': { req: { day: string; category: string; seconds: number }; res: { ok: true } };
   'companion-prepare': { req: Record<string, never>; res: { tools: ToolStatus } | { error: string } };
 }
 
