@@ -7,6 +7,7 @@ import {
   watchUrl,
 } from '@/lib/youtube';
 import { hideShorts, redirectShorts } from '@/lib/settings';
+import { extensionAlive, isContextGone } from '@/lib/context';
 
 const MARKER = 'data-deliberate-shorts';
 
@@ -15,7 +16,8 @@ export default defineContentScript({
   runAt: 'document_start',
   allFrames: true,
 
-  async main() {
+  async main(ctx) {
+    if (!extensionAlive()) return;
     const html = document.documentElement;
     const state = { hide: true, redirect: true };
 
@@ -25,6 +27,7 @@ export default defineContentScript({
     style.id = 'deliberate-shorts';
     style.textContent = shortsHidingCss(MARKER);
     html.appendChild(style);
+    ctx.onInvalidated(() => style.remove());
 
     function redirectIfShortsPage() {
       if (!state.hide || !state.redirect) return;
@@ -56,20 +59,30 @@ export default defineContentScript({
     });
     const start = () => observer.observe(document.body, { childList: true, subtree: true });
     if (document.body) start();
-    else document.addEventListener('DOMContentLoaded', start, { once: true });
+    else ctx.addEventListener(document, 'DOMContentLoaded', start, { once: true });
+    ctx.onInvalidated(() => observer.disconnect());
 
     // In-app navigations fire this YouTube event; it's also a cheap URL-change hook.
-    document.addEventListener('yt-navigate-finish', redirectIfShortsPage);
+    ctx.addEventListener(document, 'yt-navigate-finish', redirectIfShortsPage);
 
-    [state.hide, state.redirect] = await Promise.all([hideShorts.getValue(), redirectShorts.getValue()]);
+    try {
+      [state.hide, state.redirect] = await Promise.all([hideShorts.getValue(), redirectShorts.getValue()]);
+    } catch (e) {
+      if (isContextGone(e)) return; // an old copy of this script; a newer one is running
+      throw e;
+    }
     apply();
-    hideShorts.watch((v) => {
-      state.hide = v;
-      apply();
-    });
-    redirectShorts.watch((v) => {
-      state.redirect = v;
-      apply();
-    });
+    ctx.onInvalidated(
+      hideShorts.watch((v) => {
+        state.hide = v;
+        apply();
+      }),
+    );
+    ctx.onInvalidated(
+      redirectShorts.watch((v) => {
+        state.redirect = v;
+        apply();
+      }),
+    );
   },
 });

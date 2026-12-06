@@ -115,6 +115,14 @@ export function renderBar(state: BarState | null, act?: BarActions) {
   );
 }
 
+/** Removes the bar (when this copy of the script is replaced). */
+export function destroyBar() {
+  host?.remove();
+  host = null;
+  actions = null;
+  lastChips = '';
+}
+
 function button(text: string) {
   const b = document.createElement('button');
   b.textContent = text;

@@ -3,7 +3,8 @@ import { CARD_SELECTOR, CONTINUATION_SELECTOR, findCards, type Card } from '@/li
 import { activeCategory, categories as categoriesSetting, focusMode, lightMode, model } from '@/lib/settings';
 import { send } from '@/lib/messages';
 import { Priority } from '@/lib/scheduler';
-import { renderBar, type BarState } from './bar';
+import { destroyBar, renderBar, type BarState } from './bar';
+import { extensionAlive, isContextGone } from '@/lib/context';
 
 /** Attributes Focus mode puts on cards and on <html>. */
 const A = {
@@ -45,7 +46,8 @@ export default defineContentScript({
   matches: ['*://*.youtube.com/*'],
   runAt: 'document_start',
 
-  async main() {
+  async main(ctx) {
+    if (!extensionAlive()) return;
     const html = document.documentElement;
     const S = {
       focus: true,
@@ -65,6 +67,10 @@ export default defineContentScript({
     style.id = 'deliberate-focus';
     style.textContent = focusCss();
     html.appendChild(style);
+    ctx.onInvalidated(() => {
+      style.remove();
+      destroyBar();
+    });
 
     // ---- which cards are on screen (sorted first) ----
     const seen = new WeakSet<Element>();
@@ -83,6 +89,7 @@ export default defineContentScript({
       },
       { rootMargin: '300px 0px' },
     );
+    ctx.onInvalidated(() => io.disconnect());
 
     // ---- classification requests ----
     function request(card: Card) {
@@ -194,9 +201,9 @@ export default defineContentScript({
       });
     }
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
     function schedule() {
-      timer ??= setTimeout(scan, 150);
+      timer ??= ctx.setTimeout(scan, 150);
     }
 
     // ---- Load more: infinite scroll is off; fetch exactly one batch on request ----
@@ -234,39 +241,46 @@ export default defineContentScript({
       schedule();
     };
     if (document.body) start();
-    else document.addEventListener('DOMContentLoaded', start, { once: true });
-    setInterval(schedule, 3000); // retries failures, catches anything missed
-    document.addEventListener('fullscreenchange', schedule);
+    else ctx.addEventListener(document, 'DOMContentLoaded', start, { once: true });
+    ctx.onInvalidated(() => observer.disconnect());
+    ctx.setInterval(schedule, 3000); // retries failures, catches anything missed
+    ctx.addEventListener(document, 'fullscreenchange', schedule);
 
     const applyFocus = () => html.setAttribute(A.focus, S.focus ? 'on' : 'off');
-    [S.focus, S.categories, S.active] = await Promise.all([
-      focusMode.getValue(),
-      categoriesSetting.getValue(),
-      activeCategory.getValue(),
-    ]);
+    try {
+      [S.focus, S.categories, S.active] = await Promise.all([
+        focusMode.getValue(),
+        categoriesSetting.getValue(),
+        activeCategory.getValue(),
+      ]);
+    } catch (e) {
+      if (isContextGone(e)) return; // an old copy of this script; a newer one is running
+      throw e;
+    }
     applyFocus();
     schedule();
 
-    focusMode.watch((v) => {
+    const unwatch: (() => void)[] = [];
+    ctx.onInvalidated(() => unwatch.forEach((u) => u()));
+    unwatch.push(focusMode.watch((v) => {
       S.focus = v;
       applyFocus();
       schedule();
-    });
-    activeCategory.watch((v) => {
+    }));
+    unwatch.push(activeCategory.watch((v) => {
       S.active = v; // picked here or in another tab
       schedule();
-    });
+    }));
     const resort = () => {
       catOf.clear();
       failedAt.clear();
       schedule();
     };
-    categoriesSetting.watch((v) => {
+    unwatch.push(categoriesSetting.watch((v) => {
       S.categories = v;
       void activeCategory.setValue(null);
       resort();
-    });
-    model.watch(resort);
-    lightMode.watch(resort);
+    }));
+    unwatch.push(model.watch(resort), lightMode.watch(resort));
   },
 });

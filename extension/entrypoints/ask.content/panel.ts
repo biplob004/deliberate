@@ -147,6 +147,11 @@ export class AskPanel {
     document.body.appendChild(host);
   }
 
+  /** Removes the panel (when this copy of the script is replaced). */
+  destroy() {
+    this.root.host.remove();
+  }
+
   /** Shows the saved Text/Audio choice. */
   setOutput(output: 'text' | 'audio') {
     this.output = output;

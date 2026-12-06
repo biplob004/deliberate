@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { CARD_SELECTOR, isShortCard, mainVideo, readCard } from '@/lib/youtube';
 import { ASK_PORT, send } from '@/lib/messages';
 import { askOutput } from '@/lib/settings';
+import { extensionAlive } from '@/lib/context';
 import type { AskEvent } from '@/lib/ask';
 import { AskPanel } from './panel';
 
@@ -52,11 +53,15 @@ function watchPageVideo(): { id: string; title: string } | null {
 export default defineContentScript({
   matches: ['*://*.youtube.com/*'],
 
-  main() {
-    if (window.top !== window) return;
+  main(ctx) {
+    if (window.top !== window || !extensionAlive()) return;
     const style = document.createElement('style');
     style.textContent = CSS;
     document.documentElement.appendChild(style);
+    ctx.onInvalidated(() => {
+      style.remove();
+      document.querySelectorAll(`.${BTN}`).forEach((b) => b.remove());
+    });
 
     let port: Browser.runtime.Port | null = null;
     const panel = new AskPanel({
@@ -124,19 +129,25 @@ export default defineContentScript({
       }
     }
 
-    void askOutput.getValue().then((o) => panel.setOutput(o));
-    askOutput.watch((o) => panel.setOutput(o)); // changed in another tab or in settings
+    ctx.onInvalidated(() => {
+      port?.disconnect();
+      panel.destroy();
+    });
+    void askOutput.getValue().then((o) => panel.setOutput(o), () => {});
+    ctx.onInvalidated(askOutput.watch((o) => panel.setOutput(o))); // changed in another tab or in settings
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
     const refresh = () => {
       timer = undefined;
       addCardButtons();
       panel.setWatchVideo(document.fullscreenElement ? null : watchPageVideo());
     };
-    const schedule = () => (timer ??= setTimeout(refresh, 300));
-    new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
-    document.addEventListener('yt-navigate-finish', schedule);
-    document.addEventListener('fullscreenchange', schedule);
+    const schedule = () => (timer ??= ctx.setTimeout(refresh, 300));
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.body, { childList: true, subtree: true });
+    ctx.onInvalidated(() => observer.disconnect());
+    ctx.addEventListener(document, 'yt-navigate-finish', schedule);
+    ctx.addEventListener(document, 'fullscreenchange', schedule);
     refresh();
   },
 });

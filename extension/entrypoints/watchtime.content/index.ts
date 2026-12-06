@@ -4,6 +4,7 @@ import { send } from '@/lib/messages';
 import { Priority } from '@/lib/scheduler';
 import { trackWatchTime } from '@/lib/settings';
 import { dayKey } from '@/lib/watchtime';
+import { extensionAlive, isContextGone } from '@/lib/context';
 
 const UNSORTED = 'Unsorted';
 const TICK_MS = 1000;
@@ -19,10 +20,16 @@ const GIVE_UP_S = 120;
 export default defineContentScript({
   matches: ['*://*.youtube.com/*'],
 
-  async main() {
-    if (window.top !== window) return;
-    let enabled = await trackWatchTime.getValue();
-    trackWatchTime.watch((v) => (enabled = v));
+  async main(ctx) {
+    if (window.top !== window || !extensionAlive()) return;
+    let enabled: boolean;
+    try {
+      enabled = await trackWatchTime.getValue();
+    } catch (e) {
+      if (isContextGone(e)) return; // an old copy of this script; a newer one is running
+      throw e;
+    }
+    ctx.onInvalidated(trackWatchTime.watch((v) => (enabled = v)));
 
     // The video being counted. It stays the current one in the miniplayer
     // after leaving the watch page, until another watch page opens.
@@ -44,7 +51,7 @@ export default defineContentScript({
     }
 
     function flush() {
-      if (!current || current.pending < 1) return;
+      if (!current || current.pending < 1 || !extensionAlive()) return;
       let category = current.category;
       if (!category) {
         if (current.unsorted < GIVE_UP_S) return; // keep waiting for its category
@@ -55,7 +62,8 @@ export default defineContentScript({
       void send('watch-time', { day: dayKey(), category, seconds }).catch(() => {});
     }
 
-    setInterval(() => {
+    // ctx timers stop when this copy is replaced, so time is never counted twice.
+    ctx.setInterval(() => {
       const now = performance.now();
       const elapsed = Math.min((now - last) / 1000, 2); // cap: timers stall in background tabs
       last = now;
@@ -80,7 +88,8 @@ export default defineContentScript({
     }, TICK_MS);
 
     // Save what's counted when the tab is hidden or closed.
-    document.addEventListener('visibilitychange', () => document.hidden && flush());
-    window.addEventListener('pagehide', flush);
+    ctx.addEventListener(document, 'visibilitychange', () => document.hidden && flush());
+    ctx.addEventListener(window, 'pagehide', flush);
+    ctx.onInvalidated(flush); // hand over what's counted before stopping
   },
 });
