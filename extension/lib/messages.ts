@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { PriorityLevel } from './scheduler';
+import type { ToolStatus } from './companion';
 
 /** A card's details sent for classification. */
 export interface VideoInfo {
@@ -15,7 +16,17 @@ export interface Messages {
   'speed-test': { req: Record<string, never>; res: { msPerVideo: number } | { error: string } };
   'clear-cache': { req: Record<string, never>; res: { ok: true } };
   'open-setup': { req: Record<string, never>; res: { ok: true } };
+  'companion-status': {
+    req: Record<string, never>;
+    res:
+      | { state: 'ok'; version: string; tools: ToolStatus }
+      | { state: 'permission' | 'missing' | 'error'; msg: string };
+  };
+  'companion-prepare': { req: Record<string, never>; res: { tools: ToolStatus } | { error: string } };
 }
+
+/** Name of the long-lived connection a YouTube tab opens for one Ask. */
+export const ASK_PORT = 'ask';
 
 export type MessageType = keyof Messages;
 export type Envelope = { [K in MessageType]: { type: K } & Messages[K]['req'] }[MessageType];

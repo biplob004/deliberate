@@ -149,9 +149,10 @@ flowchart LR
   CS2 -- "classify(video)" --> BG
   CS3 -- "ask(video, question)" --> BG
   BG -- "HTTP /api/chat (images)" --> OL
+  BG -- "HTTP /api/chat (answers), /v1/audio/speech" --> OL
   BG -- "Native Messaging" --> CO
   CO --> YT
-  CO -- "transcribe · answer · speak" --> OL
+  CO -- "/v1/audio/transcriptions" --> OL
   POP --> BG
 ```
 
@@ -164,7 +165,7 @@ flowchart LR
 | `ask.content.ts` | Adds Ask buttons, renders the panel, keeps the conversation for each video. |
 | `background.ts` | Owns all outgoing traffic: an **AI scheduler**, the category cache, and the companion connection. |
 | `lib/youtube.ts` | **The only file that knows YouTube's page structure** (selectors for cards, titles, Shorts). |
-| `deliberate-companion` | Transcript fetching (captions → audio fallback), question answering, speech. |
+| `deliberate-companion` | **Only** gets transcripts: captions, or audio transcribed by Ollama. Answering and speech happen in the extension, so every answer request goes through the AI scheduler and the prompts stay in one language. |
 
 ### 5.2 The AI scheduler (new in the redesign)
 
@@ -223,25 +224,27 @@ sequenceDiagram
   participant C as Companion (Go)
   participant Y as yt-dlp / ffmpeg
   participant O as Ollama (lfm3-omni)
-  P->>B: ask(videoId, question, output, history)
-  B->>C: {type:"ask", ...} via Native Messaging
+  P->>B: ask(videoId, question) over a port
+  Note over B: pause card sorting
+  B->>C: {type:"transcript", videoId} via Native Messaging
   alt transcript cached
     C-->>B: progress "Using saved transcript"
   else captions exist
-    C->>Y: fetch best caption track (json3)
+    C->>Y: yt-dlp -J, then the best caption track (json3)
   else no captions
     C->>Y: download audio, split into 3-min pieces
     C->>O: /v1/audio/transcriptions (per piece)
   end
+  C-->>B: transcript (in parts under 1 MB)
   opt transcript longer than context
-    C->>O: /api/chat — notes per piece
+    B->>O: /api/chat — notes per piece (scheduler, Ask priority)
   end
-  C->>O: /api/chat — answer (transcript + history + question)
-  opt output = audio
-    C->>O: /v1/audio/speech → PCM → MP3
+  B->>O: /api/chat — answer
+  opt output = audio (M4)
+    B->>O: /v1/audio/speech
   end
-  C-->>B: progress events, then done (+ audio in chunks)
-  B-->>P: render answer, play audio
+  B-->>P: progress, then the answer
+  Note over B: resume card sorting
 ```
 
 - **Caption choice:** manual captions in the video's language, then English, then the
@@ -254,26 +257,29 @@ sequenceDiagram
   transcript goes in the system message.
 - **Timestamps:** text answers cite `[m:ss]`; the panel turns these into links that jump to
   that moment.
-- **Speech:** formatting is removed, the text is spoken in pieces, the raw audio is joined and
-  encoded as MP3, and it's sent in chunks of under 1 MB (Native Messaging's limit for
-  messages to the extension).
+- **Speech (M4):** formatting is removed and the text is spoken in pieces by Ollama's
+  `/v1/audio/speech`, called from the extension.
+- **Stop:** closing the panel's connection aborts the Ollama request and sends the companion a
+  `cancel`, which kills the running `yt-dlp`/`ffmpeg`.
 
 ### 6.4 Extension ↔ companion protocol
 
 Every message carries a request `id`. All messages are JSON.
 
-| Direction | Message |
+| Request (→ companion) | Replies (← companion) |
 | --- | --- |
-| → companion | `{id, type:"hello"}` → returns versions of the companion, `yt-dlp` and `ffmpeg` |
-| → companion | `{id, type:"ask", videoId, question, output:"text"\|"audio", voice, history:[{q,a}], ollamaUrl, model}` |
-| → companion | `{id, type:"cancel"}` |
-| ← companion | `{id, stage:"progress", msg}` such as "Reading captions…" or "Transcribing audio 3/7…" |
-| ← companion | `{id, stage:"source", source:"captions (en)"\|"auto-captions (en)"\|"audio", title}` |
-| ← companion | `{id, stage:"audio", seq, data}` (base64 MP3 chunk) |
-| ← companion | `{id, stage:"done", answer, source, audioChunks}` or `{id, stage:"error", code, msg}` |
+| `{id, type:"hello"}` | `{id, type:"hello", version, tools:{ytdlp, ffmpeg, jsRuntime}}` |
+| `{id, type:"prepare"}` (download/update tools) | `{id, type:"progress", msg}`…, then `{id, type:"ready", tools}` |
+| `{id, type:"transcript", videoId, ollamaUrl, model}` | `{id, type:"progress", msg}`…, then `{id, type:"transcript", meta:{title, channel, duration, language, source}, parts}` and `{id, type:"text", seq, text}` × parts |
+| `{id, type:"cancel", target}` | stops request `target` |
 
-Error codes are stable (`NO_SPEECH`, `TOO_LONG`, `YTDLP_BLOCKED`, `OLLAMA_DOWN`,
-`MODEL_MISSING`) so the panel can show a specific fix for each.
+Any request can end with `{id, type:"error", code, msg}`. Codes are stable so the panel can
+show a specific fix: `COMPANION_MISSING`, `COMPANION_PERMISSION`, `TOOLS_MISSING`,
+`FFMPEG_MISSING`, `YTDLP_BLOCKED`, `VIDEO_UNAVAILABLE`, `NO_SPEECH`, `TOO_LONG`, `OLLAMA_DOWN`,
+`MODEL_MISSING`, `CANCELLED`.
+
+Transcript text is split into parts of 256 KB so no message reaches Native Messaging's 1 MB
+limit.
 
 ---
 

@@ -65,6 +65,7 @@ export class Ollama {
     images?: string[];
     format?: object;
     maxTokens?: number;
+    temperature?: number;
     signal?: AbortSignal;
   }): Promise<string> {
     let r: Response;
@@ -76,7 +77,7 @@ export class Ollama {
           stream: false,
           keep_alive: '30m',
           format: req.format,
-          options: { temperature: 0, num_predict: req.maxTokens ?? 256 },
+          options: { temperature: req.temperature ?? 0, num_predict: req.maxTokens ?? 256 },
           messages: [
             { role: 'system', content: req.system },
             { role: 'user', content: req.user, ...(req.images?.length ? { images: req.images } : {}) },
@@ -85,6 +86,7 @@ export class Ollama {
         signal: req.signal ?? AbortSignal.timeout(120_000),
       });
     } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e;
       throw new AiError(
         (e as Error).name === 'TimeoutError' ? 'TIMEOUT' : 'OLLAMA_DOWN',
         (e as Error).name === 'TimeoutError' ? 'Ollama took too long to answer' : `Can't reach Ollama at ${this.base}`,
@@ -120,6 +122,16 @@ export function compareVersions(a: string, b: string): number {
 }
 
 const ORIGIN_RULE_ID = 1001;
+let originRuleFor: string | null = null;
+
+/** A client for `base`, making sure the Origin rule below covers it first. */
+export async function ollamaFor(base: string): Promise<Ollama> {
+  if (originRuleFor !== base) {
+    await installOllamaOriginRule(base);
+    originRuleFor = base;
+  }
+  return new Ollama(base);
+}
 
 /**
  * Ollama answers 403 to requests whose Origin is chrome-extension://…

@@ -10,8 +10,8 @@ AI. See [DESIGN.md](DESIGN.md) for the full design.
 | --- | --- |
 | M1: Core (TypeScript + WXT skeleton, YouTube module, No Shorts, tests) | ✅ Done |
 | M2: Focus mode (Setup page, AI queue, sorting, category bar, Load more) | ✅ Done |
-| M3: Companion + Ask video | Next |
-| M4: Voice + conversation memory | Planned |
+| M3: Companion + Ask video (Go companion, captions → audio fallback, text answers, Stop) | ✅ Done |
+| M4: Voice + conversation memory | Next |
 | M5: Installers and store release | Planned |
 
 ## Use it now
@@ -27,6 +27,25 @@ choose `extension/.output/chrome-mv3`. The extension ID will be
 `dfognddmdpjplifhkdcmjbcakgeofdkg`.
 
 After changing code, run `npm run build` again and click reload on the extension.
+
+### Ask video needs the companion
+
+```bash
+cd companion
+go build -o bin/deliberate-companion ./cmd/deliberate-companion
+./bin/deliberate-companion install     # copies itself to your user folder, registers with your browsers
+```
+
+Then open the extension's Setup page and click **Turn on Ask video**. The companion downloads
+`yt-dlp` on first use (and Deno, if the computer has neither Node.js nor Deno). Videos without
+captions also need `ffmpeg`.
+
+| Companion command | What it does |
+| --- | --- |
+| `deliberate-companion` / `install` | Install for this user (no admin rights) |
+| `deliberate-companion uninstall` | Remove it and its browser registrations |
+| `deliberate-companion transcript VIDEO_ID` | Print a video's transcript (for testing) |
+| `deliberate-companion version` | Print the version |
 For live reloading while developing, use `npm run dev`, which opens a browser with the
 extension loaded.
 
@@ -40,7 +59,8 @@ extension loaded.
 | `npm run build:firefox` | Firefox build |
 | `npm run compile` | Type-check |
 | `npm test` | Unit tests: YouTube module against saved pages, AI queue, prompts |
-| `npm run e2e` | End-to-end tests on live YouTube with the built extension (run `npm run build` first). The Focus tests need Ollama with `lfm3-omni`. |
+| `npm run e2e` | Builds a test variant (`.output-e2e`) and runs the end-to-end tests on live YouTube. Focus and Ask tests need Ollama with `lfm3-omni`; Ask tests need the companion built in `../companion/bin`. |
+| `go test ./...` (in `companion/`) | Companion unit tests; `go test -tags network ./internal/tools` also downloads Deno |
 
 ### Project layout
 
@@ -50,6 +70,7 @@ extension/
 │   ├── background.ts          Shorts redirect rule, AI sorting, message handlers
 │   ├── shorts.content/        hides Shorts, rewrites and tags Shorts links
 │   ├── focus.content/         masks cards, category bar, Load more
+│   ├── ask.content/           Ask buttons and the Ask panel
 │   ├── options/               Setup checklist + Focus settings
 │   └── popup/                 quick switches
 ├── lib/
@@ -59,10 +80,22 @@ extension/
 │   ├── scheduler.ts           one priority queue for every AI request
 │   ├── classifier.ts          sorting + saved results
 │   ├── prompts.ts             versioned prompts and answer schema
+│   ├── ask.ts                 Ask pipeline: transcript → (notes) → answer
+│   ├── budget.ts              fitting long transcripts into the model's context
+│   ├── companion.ts           Native Messaging client for the companion
 │   └── messages.ts            typed messages between the extension's parts
 ├── public/rules/              declarativeNetRequest redirect rule
 ├── tests/                     Vitest unit tests + saved YouTube pages
 └── e2e/                       Playwright tests with the real extension
+
+companion/                     Go, no dependencies outside the standard library
+├── cmd/deliberate-companion/  install / uninstall / serve the browser
+└── internal/
+    ├── nativemsg/             length-prefixed JSON framing
+    ├── selfinstall/           copy to the user folder, register with every browser
+    ├── tools/                 yt-dlp (+ Deno) download, checksum check, daily update
+    ├── transcript/            caption choice, json3 parsing, audio fallback, cache
+    └── server/                request handling, progress, cancel
 ```
 
 ### When YouTube changes its layout

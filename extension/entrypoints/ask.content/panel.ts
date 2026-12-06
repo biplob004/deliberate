@@ -1,0 +1,229 @@
+import type { AskEvent } from '@/lib/ask';
+
+export interface PanelActions {
+  ask: (videoId: string, question: string) => void;
+  stop: () => void;
+  openSetup: () => void;
+  /** Seek the current video; false if that video isn't playing on this page. */
+  seekTo: (videoId: string, seconds: number) => boolean;
+}
+
+interface Video {
+  id: string;
+  title: string;
+}
+
+const INTRO =
+  'Ask anything about this video, or get a summary. Deliberate reads its captions, or transcribes the audio if there are none.';
+
+/** Fix-it links shown under specific errors. */
+const SETUP_CODES = new Set(['COMPANION_MISSING', 'COMPANION_PERMISSION', 'OLLAMA_DOWN', 'MODEL_MISSING', 'TOOLS_MISSING', 'FFMPEG_MISSING']);
+
+const CSS = `
+  :host { all: initial; }
+  .fab, .panel { font: 14px/1.45 Roboto, Arial, sans-serif; }
+  .fab { position: fixed; right: 20px; bottom: 20px; z-index: 2147483001; padding: 10px 16px; border: 0;
+         border-radius: 999px; background: #161815; color: #f1f3ee; cursor: pointer; font-weight: 500;
+         box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+  .fab:hover { background: #2a2e27; }
+  [hidden] { display: none !important; }
+  .panel { position: fixed; right: 16px; bottom: 16px; z-index: 2147483002; width: 400px;
+           max-width: calc(100vw - 32px); max-height: calc(100vh - 96px); display: flex; flex-direction: column;
+           background: var(--bg); color: var(--fg); border-radius: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.35);
+           overflow: hidden; --bg: #fbfbf8; --fg: #1c1f1b; --muted: #61675d; --line: #e2e4dc; --soft: #eef0ea;
+           --accent: #2f6b4f; --accent-fg: #fff; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) {
+    .panel { --bg: #1d201c; --fg: #eceee7; --muted: #a3a99d; --line: #31352f; --soft: #2a2e27;
+             --accent: #7cc4a0; --accent-fg: #0f2419; --bad: #ff8a80; }
+  }
+  .head { display: flex; gap: 8px; align-items: flex-start; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .head .t { flex: 1; min-width: 0; }
+  .k { font-size: 12px; color: var(--muted); }
+  .v { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .x { all: unset; cursor: pointer; font-size: 20px; line-height: 1; padding: 2px 6px; color: var(--muted); border-radius: 6px; }
+  .log { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; min-height: 70px; }
+  .intro { color: var(--muted); font-size: 13px; }
+  .q { align-self: flex-end; max-width: 85%; padding: 6px 11px; border-radius: 12px; background: var(--soft); white-space: pre-wrap; }
+  .a { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .a a { color: var(--accent); text-decoration: none; font-variant-numeric: tabular-nums; }
+  .meta, .status { font-size: 12px; color: var(--muted); }
+  .status.err { color: var(--bad); }
+  .status button { all: unset; cursor: pointer; text-decoration: underline; margin-left: 4px; }
+  .foot { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+  textarea { box-sizing: border-box; width: 100%; height: 58px; resize: none; padding: 8px 10px; border-radius: 10px;
+             border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: 14px Roboto, Arial, sans-serif; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; }
+  .btn { all: unset; cursor: pointer; padding: 6px 14px; border-radius: 999px; font-weight: 600; font-size: 13px; background: var(--soft); }
+  .btn.primary { background: var(--accent); color: var(--accent-fg); }
+  .btn[aria-disabled="true"] { opacity: .5; cursor: default; }
+  .fab:focus-visible, .btn:focus-visible, .x:focus-visible, textarea:focus-visible, .a a:focus-visible {
+    outline: 2px solid var(--accent, #8fd1a8); outline-offset: 2px; }
+`;
+
+export class AskPanel {
+  private root: ShadowRoot;
+  private fab: HTMLButtonElement;
+  private panel: HTMLElement;
+  private log: HTMLElement;
+  private input: HTMLTextAreaElement;
+  private askBtn: HTMLElement;
+  private sumBtn: HTMLElement;
+  private video: Video | null = null;
+  private watchVideo: Video | null = null;
+  private status: HTMLElement | null = null;
+  private busy = false;
+  private logs = new Map<string, HTMLElement[]>(); // per-video conversation, kept while the tab is open
+
+  constructor(private readonly actions: PanelActions) {
+    const host = document.createElement('deliberate-ask');
+    this.root = host.attachShadow({ mode: 'open' });
+    this.root.innerHTML = `<style>${CSS}</style>
+      <button class="fab" hidden>Ask this video</button>
+      <section class="panel" hidden role="dialog" aria-label="Ask video">
+        <div class="head">
+          <div class="t"><div class="k">Ask video</div><div class="v"></div></div>
+          <button class="x" aria-label="Close">×</button>
+        </div>
+        <div class="log" aria-live="polite"></div>
+        <div class="foot">
+          <textarea placeholder="Ask a question about this video…" aria-label="Your question"></textarea>
+          <div class="row">
+            <button class="btn sum">Summarize</button>
+            <button class="btn primary ask">Ask</button>
+          </div>
+        </div>
+      </section>`;
+    const $ = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s)!;
+    this.fab = $('.fab');
+    this.panel = $('.panel');
+    this.log = $('.log');
+    this.input = $('textarea');
+    this.askBtn = $('.ask');
+    this.sumBtn = $('.sum');
+
+    this.fab.addEventListener('click', () => this.watchVideo && this.open(this.watchVideo));
+    $('.x').addEventListener('click', () => this.close());
+    this.askBtn.addEventListener('click', () => (this.busy ? this.actions.stop() : this.submit(this.input.value)));
+    this.sumBtn.addEventListener('click', () => !this.busy && this.submit(''));
+    this.input.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // keep YouTube's keyboard shortcuts out of the text box
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        if (!this.busy) this.submit(this.input.value);
+      }
+      if (e.key === 'Escape') this.close();
+    });
+    document.body.appendChild(host);
+  }
+
+  /** The video on the current watch page (shows the "Ask this video" button), or null. */
+  setWatchVideo(v: Video | null) {
+    this.watchVideo = v;
+    this.fab.hidden = !v || !this.panel.hidden;
+  }
+
+  open(v: Video) {
+    if (this.video?.id !== v.id) {
+      if (this.busy) this.actions.stop();
+      if (this.video) this.logs.set(this.video.id, [...this.log.children] as HTMLElement[]);
+      this.video = v;
+      this.root.querySelector('.v')!.textContent = v.title || v.id;
+      const saved = this.logs.get(v.id);
+      this.log.replaceChildren(...(saved ?? [this.el('div', 'intro', INTRO)]));
+    }
+    this.panel.hidden = false;
+    this.fab.hidden = true;
+    this.input.focus();
+  }
+
+  close() {
+    if (this.busy) this.actions.stop();
+    this.panel.hidden = true;
+    this.setWatchVideo(this.watchVideo);
+  }
+
+  private submit(question: string) {
+    if (!this.video) return;
+    this.log.querySelector('.intro')?.remove();
+    this.log.append(this.el('div', 'q', question.trim() || 'Summarize this video'));
+    this.status = this.el('div', 'status', 'Starting…');
+    this.log.append(this.status);
+    this.input.value = '';
+    this.setBusy(true);
+    this.scroll();
+    this.actions.ask(this.video.id, question);
+  }
+
+  /** Progress and results from the background worker. */
+  event(e: AskEvent) {
+    const status = this.status;
+    if (!status) return;
+    switch (e.type) {
+      case 'progress':
+        status.textContent = e.msg;
+        break;
+      case 'source':
+        status.textContent = `Got the transcript from ${e.source}…`;
+        break;
+      case 'done': {
+        const block = this.el('div', '');
+        block.append(this.renderAnswer(e.answer, this.video!.id), this.el('div', 'meta', `From ${e.source}`));
+        status.replaceWith(block);
+        this.status = null;
+        this.setBusy(false);
+        break;
+      }
+      case 'error':
+        status.classList.add('err');
+        status.textContent = e.msg;
+        if (SETUP_CODES.has(e.code)) {
+          const b = document.createElement('button');
+          b.textContent = 'Open setup';
+          b.addEventListener('click', () => this.actions.openSetup());
+          status.append(b);
+        }
+        this.status = null;
+        this.setBusy(false);
+        break;
+    }
+    this.scroll();
+  }
+
+  /** Answer text with [m:ss] timestamps turned into links that seek the video. */
+  private renderAnswer(text: string, videoId: string): HTMLElement {
+    const div = this.el('div', 'a');
+    const re = /\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]/g;
+    let last = 0;
+    for (let m: RegExpExecArray | null; (m = re.exec(text)); ) {
+      div.append(text.slice(last, m.index));
+      const secs = (m[1] ? +m[1] * 3600 : 0) + +m[2]! * 60 + +m[3]!;
+      const a = document.createElement('a');
+      a.href = `/watch?v=${videoId}&t=${secs}s`;
+      a.textContent = m[0];
+      a.addEventListener('click', (ev) => {
+        if (this.actions.seekTo(videoId, secs)) ev.preventDefault();
+      });
+      div.append(a);
+      last = re.lastIndex;
+    }
+    div.append(text.slice(last));
+    return div;
+  }
+
+  private setBusy(busy: boolean) {
+    this.busy = busy;
+    this.askBtn.textContent = busy ? 'Stop' : 'Ask';
+    this.sumBtn.setAttribute('aria-disabled', String(busy));
+  }
+
+  private scroll() {
+    this.log.scrollTop = this.log.scrollHeight;
+  }
+
+  private el(tag: string, cls: string, text?: string) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+}

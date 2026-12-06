@@ -1,3 +1,4 @@
+import { browser } from 'wxt/browser';
 import { Ollama, compareVersions } from '@/lib/ollama';
 import { send } from '@/lib/messages';
 import * as settings from '@/lib/settings';
@@ -144,6 +145,70 @@ async function speedTest() {
   }
 }
 
+// ---- Ask video: permission + companion ----
+
+const companionStep = step('companion');
+const howto = companionStep.li.querySelector<HTMLElement>('.howto')!;
+let companionPoll: ReturnType<typeof setTimeout> | undefined;
+
+function companionHowTo(): string {
+  const p = navigator.platform.toLowerCase();
+  const file = p.startsWith('win')
+    ? 'deliberate-companion-windows-x64.exe'
+    : p.startsWith('mac')
+      ? 'deliberate-companion-macos-arm64 (Apple Silicon) or -x64 (Intel)'
+      : 'deliberate-companion-linux-x64';
+  return [
+    `1. Download ${file} from the project's Releases page.`,
+    '2. Run it once (double-click). It installs itself for your user and',
+    '   registers with your browsers. No admin rights needed.',
+    '3. Come back here. This page checks again every few seconds.',
+    '',
+    'Building from source instead:',
+    '  cd companion && go build -o bin/deliberate-companion ./cmd/deliberate-companion',
+    '  ./bin/deliberate-companion install',
+  ].join('\n');
+}
+
+async function checkCompanion() {
+  clearTimeout(companionPoll);
+  howto.hidden = true;
+  const res = await send('companion-status', {});
+  if (res.state === 'permission') {
+    companionStep.set('todo', 'Allow Deliberate to talk to its companion app.',
+      button('Turn on Ask video', async () => {
+        if (await browser.permissions.request({ permissions: ['nativeMessaging'] })) void checkCompanion();
+      }, true));
+    return;
+  }
+  if (res.state === 'missing') {
+    companionStep.set('todo', 'The companion app isn\'t installed yet.');
+    howto.textContent = companionHowTo();
+    howto.hidden = false;
+    companionPoll = setTimeout(checkCompanion, 3000);
+    return;
+  }
+  if (res.state !== 'ok') {
+    companionStep.set('error', res.msg, button('Check again', () => void checkCompanion()));
+    return;
+  }
+  const { tools } = res;
+  const notes = [`Companion ${res.version} is installed.`];
+  if (!tools.ffmpeg) notes.push('ffmpeg wasn\'t found, so videos without captions can\'t be transcribed yet.');
+  if (!tools.ytdlp) {
+    companionStep.set('todo', `${notes.join(' ')} It still needs to download yt-dlp (about 40 MB, one time).`,
+      button('Download now', async () => {
+        companionStep.set('working', 'Downloading yt-dlp…');
+        const r = await send('companion-prepare', {});
+        if ('error' in r) companionStep.set('error', r.error, button('Try again', () => void checkCompanion(), true));
+        else void checkCompanion();
+      }, true));
+    return;
+  }
+  notes.push(`yt-dlp ${tools.ytdlp}${tools.jsRuntime ? ` with ${tools.jsRuntime}` : ''} is ready.`);
+  companionStep.set(tools.ffmpeg ? 'ok' : 'todo', notes.join(' '));
+}
+
 // ---- Focus settings ----
 
 const form = $<HTMLFormElement>('#settings');
@@ -200,3 +265,4 @@ $('#clearCache').addEventListener('click', async () => {
 
 void loadForm();
 void check();
+void checkCompanion();

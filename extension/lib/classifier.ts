@@ -1,6 +1,6 @@
 import { storage } from 'wxt/utils/storage';
 import type { VideoInfo } from './messages';
-import { Ollama, installOllamaOriginRule, toBase64 } from './ollama';
+import { ollamaFor, toBase64 } from './ollama';
 import {
   CLASSIFY_PROMPT_VERSION,
   CLASSIFY_SYSTEM,
@@ -78,17 +78,6 @@ export async function clearCache() {
   await cacheItem.removeValue();
 }
 
-// ---- Ollama access ----
-
-let originRuleFor: string | null = null;
-async function client(cfg: Config): Promise<Ollama> {
-  if (originRuleFor !== cfg.ollamaUrl) {
-    await installOllamaOriginRule(cfg.ollamaUrl);
-    originRuleFor = cfg.ollamaUrl;
-  }
-  return new Ollama(cfg.ollamaUrl);
-}
-
 async function fetchThumbnail(id: string): Promise<string | null> {
   try {
     const r = await fetch(thumbnailUrl(id));
@@ -99,7 +88,7 @@ async function fetchThumbnail(id: string): Promise<string | null> {
 }
 
 async function classifyNow(video: VideoInfo, cfg: Config): Promise<string> {
-  const ollama = await client(cfg);
+  const ollama = await ollamaFor(cfg.ollamaUrl);
   const image = cfg.light ? null : await fetchThumbnail(video.id);
   const answer = await ollama.chat({
     model: cfg.model,
@@ -140,11 +129,4 @@ export async function speedTest(): Promise<number> {
   const t = performance.now();
   for (const s of samples) await classifyNow(s, cfg);
   return (performance.now() - t) / samples.length;
-}
-
-/** Keep the Ollama Origin rule pointed at the configured URL. */
-export function watchOllamaUrl() {
-  settings.ollamaUrl.watch(() => {
-    originRuleFor = null;
-  });
 }

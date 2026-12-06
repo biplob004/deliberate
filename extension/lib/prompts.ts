@@ -80,3 +80,40 @@ export function parseCategory(answer: string, categories: string[]): string {
     categories[categories.length - 1]!
   );
 }
+
+// ---- Ask video ----
+
+export const DEFAULT_QUESTION = 'Summarize this video: the main points and the conclusion.';
+
+export const NOTES_SYSTEM =
+  'You take notes on part of a YouTube video transcript. Keep facts, names, numbers and the [timestamps]. ' +
+  'Write compact bullet notes, focusing on anything related to the question.';
+
+/** System prompt for the answer; `source` is "transcript" or "notes taken from the transcript". */
+export function answerSystem(source: string): string {
+  return (
+    `You answer questions about a YouTube video using only the provided ${source}. ` +
+    "If it doesn't contain the answer, say so plainly. Answer in the same language as the question. " +
+    'Be concise. Use short paragraphs or bullet points. Mention [m:ss] timestamps from the transcript ' +
+    'when they help the viewer jump to the right moment.'
+  );
+}
+
+export interface VideoHeader {
+  title: string;
+  channel: string;
+  duration: number;
+}
+
+export function videoHeader(v: VideoHeader): string {
+  return `Video: ${v.title}\nChannel: ${v.channel}\nLength: ${timestamp(v.duration)}`;
+}
+
+/** Seconds as m:ss or h:mm:ss. */
+export function timestamp(sec: number): string {
+  const s = Math.floor(sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}

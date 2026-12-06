@@ -1,9 +1,11 @@
 import { defineBackground } from 'wxt/utils/define-background';
 import { browser } from 'wxt/browser';
 import { hideShorts, redirectShorts } from '@/lib/settings';
-import { classify, clearCache, speedTest, watchOllamaUrl } from '@/lib/classifier';
+import { classify, clearCache, speedTest } from '@/lib/classifier';
 import { AiError } from '@/lib/ollama';
-import { handle } from '@/lib/messages';
+import { ASK_PORT, handle } from '@/lib/messages';
+import { ask, type AskRequest } from '@/lib/ask';
+import { companion, CompanionError } from '@/lib/companion';
 
 const SHORTS_RULESET = 'shorts_redirect';
 
@@ -26,7 +28,6 @@ export default defineBackground(() => {
   browser.runtime.onStartup.addListener(syncShortsRedirect);
   hideShorts.watch(syncShortsRedirect);
   redirectShorts.watch(syncShortsRedirect);
-  watchOllamaUrl();
 
   handle({
     async classify({ video, priority }) {
@@ -51,5 +52,38 @@ export default defineBackground(() => {
       await browser.runtime.openOptionsPage();
       return { ok: true };
     },
+    async 'companion-status'() {
+      try {
+        const { version, tools } = await companion.hello();
+        return { state: 'ok', version, tools };
+      } catch (e) {
+        const code = e instanceof CompanionError ? e.code : '';
+        const state = code === 'COMPANION_PERMISSION' ? 'permission' : code === 'COMPANION_MISSING' ? 'missing' : 'error';
+        return { state, msg: (e as Error).message };
+      }
+    },
+    async 'companion-prepare'() {
+      try {
+        return { tools: await companion.prepare(() => {}) };
+      } catch (e) {
+        return { error: (e as Error).message };
+      }
+    },
+  });
+
+  // One connection per Ask from a YouTube tab; closing it (Stop, tab closed) cancels the work.
+  browser.runtime.onConnect.addListener((port) => {
+    if (port.name !== ASK_PORT) return;
+    const ctrl = new AbortController();
+    port.onDisconnect.addListener(() => ctrl.abort());
+    port.onMessage.addListener((req: AskRequest) => {
+      void ask(req, (e) => {
+        try {
+          port.postMessage(e);
+        } catch {
+          ctrl.abort(); // tab went away
+        }
+      }, ctrl.signal);
+    });
   });
 });
