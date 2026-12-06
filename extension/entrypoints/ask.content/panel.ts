@@ -1,7 +1,15 @@
 import type { AskEvent } from '@/lib/ask';
+import type { Turn } from '@/lib/budget';
+
+/** Earlier turns sent with a question (older ones are dropped, then trimmed to fit). */
+const MAX_TURNS_SENT = 6;
 
 export interface PanelActions {
-  ask: (videoId: string, question: string) => void;
+  ask: (videoId: string, question: string, output: 'text' | 'audio', history: Turn[]) => void;
+  /** The answer's audio started playing (pause the YouTube video). */
+  audioPlaying: () => void;
+  /** The Text/Audio choice changed. */
+  setOutput: (output: 'text' | 'audio') => void;
   stop: () => void;
   openSetup: () => void;
   /** Seek the current video; false if that video isn't playing on this page. */
@@ -22,10 +30,10 @@ const SETUP_CODES = new Set(['COMPANION_MISSING', 'COMPANION_PERMISSION', 'OLLAM
 const CSS = `
   :host { all: initial; }
   .fab, .panel { font: 14px/1.45 Roboto, Arial, sans-serif; }
-  .fab { position: fixed; right: 20px; bottom: 20px; z-index: 2147483001; padding: 10px 16px; border: 0;
-         border-radius: 999px; background: #161815; color: #f1f3ee; cursor: pointer; font-weight: 500;
-         box-shadow: 0 6px 20px rgba(0,0,0,.35); }
-  .fab:hover { background: #2a2e27; }
+  .fab { position: fixed; right: 20px; bottom: 20px; z-index: 2147483001; padding: 12px 20px;
+         border: 1.5px solid #0e7490; border-radius: 999px; background: #22d3ee; color: #05262c; cursor: pointer;
+         font-weight: 700; font-size: 15px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+  .fab:hover { background: #67e8f9; }
   [hidden] { display: none !important; }
   .panel { position: fixed; right: 16px; bottom: 16px; z-index: 2147483002; width: 400px;
            max-width: calc(100vw - 32px); max-height: calc(100vh - 96px); display: flex; flex-direction: column;
@@ -40,7 +48,15 @@ const CSS = `
   .head .t { flex: 1; min-width: 0; }
   .k { font-size: 12px; color: var(--muted); }
   .v { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .x { all: unset; cursor: pointer; font-size: 20px; line-height: 1; padding: 2px 6px; color: var(--muted); border-radius: 6px; }
+  .x, .clr { all: unset; cursor: pointer; color: var(--muted); border-radius: 6px; }
+  .x { font-size: 20px; line-height: 1; padding: 2px 6px; }
+  .clr { font-size: 12px; padding: 3px 8px; }
+  .clr:hover, .x:hover { background: var(--soft); }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin-right: auto; }
+  .seg button { all: unset; cursor: pointer; padding: 4px 12px; font-size: 13px; }
+  .seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+  audio { width: 100%; margin-top: 6px; }
+  .a strong { font-weight: 650; }
   .log { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; min-height: 70px; }
   .intro { color: var(--muted); font-size: 13px; }
   .q { align-self: flex-end; max-width: 85%; padding: 6px 11px; border-radius: 12px; background: var(--soft); white-space: pre-wrap; }
@@ -56,7 +72,7 @@ const CSS = `
   .btn { all: unset; cursor: pointer; padding: 6px 14px; border-radius: 999px; font-weight: 600; font-size: 13px; background: var(--soft); }
   .btn.primary { background: var(--accent); color: var(--accent-fg); }
   .btn[aria-disabled="true"] { opacity: .5; cursor: default; }
-  .fab:focus-visible, .btn:focus-visible, .x:focus-visible, textarea:focus-visible, .a a:focus-visible {
+  .fab:focus-visible, .btn:focus-visible, .x:focus-visible, .clr:focus-visible, .seg button:focus-visible, textarea:focus-visible, .a a:focus-visible {
     outline: 2px solid var(--accent, #8fd1a8); outline-offset: 2px; }
 `;
 
@@ -73,6 +89,9 @@ export class AskPanel {
   private status: HTMLElement | null = null;
   private busy = false;
   private logs = new Map<string, HTMLElement[]>(); // per-video conversation, kept while the tab is open
+  private turns = new Map<string, Turn[]>(); // per-video questions and answers sent as history
+  private output: 'text' | 'audio' = 'text';
+  private pending: { videoId: string; question: string } | null = null;
 
   constructor(private readonly actions: PanelActions) {
     const host = document.createElement('deliberate-ask');
@@ -82,12 +101,17 @@ export class AskPanel {
       <section class="panel" hidden role="dialog" aria-label="Ask video">
         <div class="head">
           <div class="t"><div class="k">Ask video</div><div class="v"></div></div>
+          <button class="clr" title="Forget this conversation">Clear</button>
           <button class="x" aria-label="Close">×</button>
         </div>
         <div class="log" aria-live="polite"></div>
         <div class="foot">
           <textarea placeholder="Ask a question about this video…" aria-label="Your question"></textarea>
           <div class="row">
+            <div class="seg" role="group" aria-label="Answer as">
+              <button data-out="text">Text</button>
+              <button data-out="audio">Audio</button>
+            </div>
             <button class="btn sum">Summarize</button>
             <button class="btn primary ask">Ask</button>
           </div>
@@ -103,6 +127,13 @@ export class AskPanel {
 
     this.fab.addEventListener('click', () => this.watchVideo && this.open(this.watchVideo));
     $('.x').addEventListener('click', () => this.close());
+    $('.clr').addEventListener('click', () => this.clear());
+    for (const b of this.root.querySelectorAll<HTMLElement>('.seg button')) {
+      b.addEventListener('click', () => {
+        this.setOutput(b.dataset.out as 'text' | 'audio');
+        this.actions.setOutput(this.output);
+      });
+    }
     this.askBtn.addEventListener('click', () => (this.busy ? this.actions.stop() : this.submit(this.input.value)));
     this.sumBtn.addEventListener('click', () => !this.busy && this.submit(''));
     this.input.addEventListener('keydown', (e) => {
@@ -114,6 +145,23 @@ export class AskPanel {
       if (e.key === 'Escape') this.close();
     });
     document.body.appendChild(host);
+  }
+
+  /** Shows the saved Text/Audio choice. */
+  setOutput(output: 'text' | 'audio') {
+    this.output = output;
+    for (const b of this.root.querySelectorAll<HTMLElement>('.seg button')) {
+      b.setAttribute('aria-pressed', String(b.dataset.out === output));
+    }
+  }
+
+  /** Forgets the current video's conversation. */
+  private clear() {
+    if (!this.video) return;
+    if (this.busy) this.actions.stop();
+    this.turns.delete(this.video.id);
+    this.logs.delete(this.video.id);
+    this.log.replaceChildren(this.el('div', 'intro', INTRO));
   }
 
   /** The video on the current watch page (shows the "Ask this video" button), or null. */
@@ -145,13 +193,16 @@ export class AskPanel {
   private submit(question: string) {
     if (!this.video) return;
     this.log.querySelector('.intro')?.remove();
-    this.log.append(this.el('div', 'q', question.trim() || 'Summarize this video'));
+    const shown = question.trim() || 'Summarize this video';
+    this.log.append(this.el('div', 'q', shown));
+    this.pending = { videoId: this.video.id, question: shown };
     this.status = this.el('div', 'status', 'Starting…');
     this.log.append(this.status);
     this.input.value = '';
     this.setBusy(true);
     this.scroll();
-    this.actions.ask(this.video.id, question);
+    const history = (this.turns.get(this.video.id) ?? []).slice(-MAX_TURNS_SENT);
+    this.actions.ask(this.video.id, question, this.output, history);
   }
 
   /** Progress and results from the background worker. */
@@ -168,12 +219,20 @@ export class AskPanel {
       case 'done': {
         const block = this.el('div', '');
         block.append(this.renderAnswer(e.answer, this.video!.id), this.el('div', 'meta', `From ${e.source}`));
+        if (e.audio) block.append(this.audioPlayer(e.audio));
         status.replaceWith(block);
+        if (this.pending) {
+          const list = this.turns.get(this.pending.videoId) ?? [];
+          list.push({ q: this.pending.question, a: e.answer });
+          this.turns.set(this.pending.videoId, list);
+          this.pending = null;
+        }
         this.status = null;
         this.setBusy(false);
         break;
       }
       case 'error':
+        this.pending = null;
         status.classList.add('err');
         status.textContent = e.msg;
         if (SETUP_CODES.has(e.code)) {
@@ -189,14 +248,34 @@ export class AskPanel {
     this.scroll();
   }
 
-  /** Answer text with [m:ss] timestamps turned into links that seek the video. */
-  private renderAnswer(text: string, videoId: string): HTMLElement {
+  /** A player for the spoken answer (WAV). */
+  private audioPlayer(base64: string): HTMLAudioElement {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const audio = document.createElement('audio');
+    audio.controls = true;
+    audio.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+    audio.addEventListener('play', () => this.actions.audioPlaying());
+    void audio.play().catch(() => {}); // the browser may require a click first
+    return audio;
+  }
+
+  /**
+   * Answer text with light formatting: **bold**, bullets shown as "•", and
+   * [m:ss] timestamps as links that seek the video.
+   */
+  private renderAnswer(raw: string, videoId: string): HTMLElement {
     const div = this.el('div', 'a');
-    const re = /\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]/g;
+    const text = raw.replace(/^(\s*)[*-] /gm, '$1• ');
+    const re = /\*\*(.+?)\*\*|\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]/g;
     let last = 0;
     for (let m: RegExpExecArray | null; (m = re.exec(text)); ) {
       div.append(text.slice(last, m.index));
-      const secs = (m[1] ? +m[1] * 3600 : 0) + +m[2]! * 60 + +m[3]!;
+      last = re.lastIndex;
+      if (m[1] !== undefined) {
+        div.append(Object.assign(document.createElement('strong'), { textContent: m[1] }));
+        continue;
+      }
+      const secs = (m[2] ? +m[2] * 3600 : 0) + +m[3]! * 60 + +m[4]!;
       const a = document.createElement('a');
       a.href = `/watch?v=${videoId}&t=${secs}s`;
       a.textContent = m[0];
@@ -204,7 +283,6 @@ export class AskPanel {
         if (this.actions.seekTo(videoId, secs)) ev.preventDefault();
       });
       div.append(a);
-      last = re.lastIndex;
     }
     div.append(text.slice(last));
     return div;

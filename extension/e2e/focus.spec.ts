@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, openYouTube, test } from './fixtures';
 
 /**
  * Needs Ollama running locally with lfm3-omni (the real model sorts the
@@ -66,7 +66,7 @@ test('Setup page finds Ollama and the model', async ({ context, extensionId }) =
 
 test('masks every card, sorts them, and shows only the picked category', async ({ context }) => {
   const page = await context.newPage();
-  await page.goto('https://www.youtube.com/watch?v=aircAruvnKk', { waitUntil: 'domcontentloaded' });
+  await openYouTube(page, 'https://www.youtube.com/watch?v=aircAruvnKk', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-dlb-key]', { timeout: 30_000 });
   await waitSettled(page);
 
@@ -96,7 +96,7 @@ test('masks every card, sorts them, and shows only the picked category', async (
 
 test('endless scrolling is off; Load more fetches one batch', async ({ context }) => {
   const page = await context.newPage();
-  await page.goto('https://www.youtube.com/results?search_query=science+experiments', { waitUntil: 'domcontentloaded' });
+  await openYouTube(page, 'https://www.youtube.com/results?search_query=science+experiments', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-dlb-key]', { timeout: 30_000 });
   await waitSettled(page);
 

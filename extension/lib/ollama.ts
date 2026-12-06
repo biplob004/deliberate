@@ -8,6 +8,32 @@ export class Ollama {
     return new URL(path, this.base).toString();
   }
 
+  /** Speech for `input` as a WAV file (Ollama's /v1/audio/speech). */
+  async speech(model: string, input: string, voice: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+    let r: Response;
+    try {
+      r = await fetch(this.url('/v1/audio/speech'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, input, voice, response_format: 'wav' }),
+        signal: signal ?? AbortSignal.timeout(300_000),
+      });
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e;
+      throw new AiError('OLLAMA_DOWN', `Can't reach Ollama at ${this.base}`);
+    }
+    if (r.status === 404) throw new AiError('MODEL_MISSING', `Model "${model}" isn't downloaded`);
+    if (!r.ok) throw new AiError('OLLAMA_ERROR', `Speech failed (HTTP ${r.status}): ${(await r.text()).slice(0, 200)}`);
+    return r.arrayBuffer();
+  }
+
+  /** Voices a model can speak with ([] if it can't speak). */
+  async voices(model: string): Promise<string[]> {
+    const r = await fetch(this.url('/api/show'), { method: 'POST', body: JSON.stringify({ model }) });
+    if (!r.ok) return [];
+    return ((await r.json()) as { voices?: string[] }).voices ?? [];
+  }
+
   /** Ollama's version, or null if it isn't reachable. */
   async version(): Promise<string | null> {
     try {
@@ -63,6 +89,8 @@ export class Ollama {
     system: string;
     user: string;
     images?: string[];
+    /** Earlier turns of a conversation, sent as user/assistant messages before `user`. */
+    history?: { q: string; a: string }[];
     format?: object;
     maxTokens?: number;
     temperature?: number;
@@ -80,6 +108,10 @@ export class Ollama {
           options: { temperature: req.temperature ?? 0, num_predict: req.maxTokens ?? 256 },
           messages: [
             { role: 'system', content: req.system },
+            ...(req.history ?? []).flatMap((t) => [
+              { role: 'user', content: t.q },
+              { role: 'assistant', content: t.a },
+            ]),
             { role: 'user', content: req.user, ...(req.images?.length ? { images: req.images } : {}) },
           ],
         }),

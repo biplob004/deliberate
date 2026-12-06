@@ -12,8 +12,8 @@ AI. See [DESIGN.md](DESIGN.md) for the full design.
 | M2: Focus mode (Setup page, AI queue, sorting, category bar, Load more) | ✅ Done |
 | M3: Companion + Ask video (Go companion, captions → audio fallback, text answers, Stop) | ✅ Done |
 | Watch time per category in the popup; all settings on the Setup and settings page | ✅ Done |
-| M4: Voice + conversation memory | Next |
-| M5: Installers and store release | Planned |
+| M4: Spoken answers (voice picker) and conversation memory per video | ✅ Done |
+| M5: Installers and store release | Next |
 
 ## Use it now
 
@@ -60,7 +60,7 @@ extension loaded.
 | `npm run build:firefox` | Firefox build |
 | `npm run compile` | Type-check |
 | `npm test` | Unit tests: YouTube module against saved pages, AI queue, prompts |
-| `npm run e2e` | Builds a test variant (`.output-e2e`) and runs the end-to-end tests on live YouTube. Focus and Ask tests need Ollama with `lfm3-omni`; Ask tests need the companion built in `../companion/bin`. |
+| `npm run e2e` | Builds a test variant (`.output-e2e`) and runs the end-to-end tests. Most use live YouTube and skip themselves if Google shows its "unusual traffic" check (it does after many automated runs); memory and speech tests use a saved page and a cached transcript instead. Focus and Ask tests need Ollama with `lfm3-omni`; Ask tests need the companion built in `../companion/bin`. |
 | `go test ./...` (in `companion/`) | Companion unit tests; `go test -tags network ./internal/tools` also downloads Deno |
 
 ### Project layout
@@ -86,6 +86,8 @@ extension/
 │   ├── budget.ts              fitting long transcripts into the model's context
 │   ├── companion.ts           Native Messaging client for the companion
 │   ├── watchtime.ts           watch-time log: per day, per category, 90 days
+│   ├── speech.ts              answer text → speakable pieces
+│   ├── wav.ts                 joins Ollama's WAV pieces into one file
 │   └── messages.ts            typed messages between the extension's parts
 ├── public/rules/              declarativeNetRequest redirect rule
 ├── tests/                     Vitest unit tests + saved YouTube pages

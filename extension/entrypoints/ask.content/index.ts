@@ -1,7 +1,8 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { browser } from 'wxt/browser';
-import { CARD_SELECTOR, isShortCard, readCard } from '@/lib/youtube';
+import { CARD_SELECTOR, isShortCard, mainVideo, readCard } from '@/lib/youtube';
 import { ASK_PORT, send } from '@/lib/messages';
+import { askOutput } from '@/lib/settings';
 import type { AskEvent } from '@/lib/ask';
 import { AskPanel } from './panel';
 
@@ -17,12 +18,27 @@ const CSS = `
 html :is(${CARD_SELECTOR}) > button.${BTN}.${BTN}.${BTN}.${BTN} {
   visibility: visible !important; pointer-events: auto !important;
   position: absolute !important; top: 8px; right: 8px; z-index: 5;
-  padding: 4px 11px; border: 0; border-radius: 999px; cursor: pointer;
-  background: rgba(22, 24, 21, 0.86); color: #f1f3ee; font: 500 12px/1.4 Roboto, Arial, sans-serif;
-  opacity: 0.88;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 14px 7px 12px; border-radius: 999px; cursor: pointer;
+  /* Bright cyan with dark text (8.8:1); the teal ring and shadow keep it visible
+     on light masked cards as well as on dark thumbnails. */
+  background: #22d3ee; color: #05262c; border: 1.5px solid #0e7490;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  font: 700 14px/1 Roboto, Arial, sans-serif; letter-spacing: 0.01em;
+  transition: transform 0.12s ease, background 0.12s ease;
 }
-html :is(${CARD_SELECTOR}) > button.${BTN}.${BTN}.${BTN}.${BTN}:hover { opacity: 1; background: #111; }
-html :is(${CARD_SELECTOR}) > button.${BTN}.${BTN}.${BTN}.${BTN}:focus-visible { outline: 2px solid #8fd1a8; outline-offset: 2px; }
+html :is(${CARD_SELECTOR}) > button.${BTN}.${BTN}.${BTN}.${BTN}::before {
+  content: ''; width: 14px; height: 14px; flex: none; background: currentColor;
+  /* speech bubble */
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+html :is(${CARD_SELECTOR}) > button.${BTN}.${BTN}.${BTN}.${BTN}:hover { background: #67e8f9; transform: scale(1.05); }
+html :is(${CARD_SELECTOR}) > button.${BTN}.${BTN}.${BTN}.${BTN}:focus-visible { outline: 3px solid #0e7490; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  html :is(${CARD_SELECTOR}) > button.${BTN}.${BTN}.${BTN}.${BTN} { transition: none; }
+  html :is(${CARD_SELECTOR}) > button.${BTN}.${BTN}.${BTN}.${BTN}:hover { transform: none; }
+}
 `;
 
 function watchPageVideo(): { id: string; title: string } | null {
@@ -44,7 +60,7 @@ export default defineContentScript({
 
     let port: Browser.runtime.Port | null = null;
     const panel = new AskPanel({
-      ask(videoId, question) {
+      ask(videoId, question, output, history) {
         port?.disconnect();
         try {
           port = browser.runtime.connect({ name: ASK_PORT });
@@ -66,7 +82,7 @@ export default defineContentScript({
             panel.event({ type: 'error', code: 'CANCELLED', msg: 'Stopped.' });
           }
         });
-        p.postMessage({ videoId, question });
+        p.postMessage({ videoId, question, output, history });
       },
       stop() {
         if (!port) return;
@@ -76,8 +92,10 @@ export default defineContentScript({
         panel.event({ type: 'error', code: 'CANCELLED', msg: 'Stopped.' });
       },
       openSetup: () => void send('open-setup', {}),
+      audioPlaying: () => mainVideo()?.pause(),
+      setOutput: (o) => void askOutput.setValue(o),
       seekTo: (videoId, seconds) => {
-        const v = document.querySelector('video');
+        const v = mainVideo();
         if (watchPageVideo()?.id !== videoId || !v) return false;
         v.currentTime = seconds;
         void v.play();
@@ -105,6 +123,9 @@ export default defineContentScript({
         el.appendChild(b);
       }
     }
+
+    void askOutput.getValue().then((o) => panel.setOutput(o));
+    askOutput.watch((o) => panel.setOutput(o)); // changed in another tab or in settings
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {

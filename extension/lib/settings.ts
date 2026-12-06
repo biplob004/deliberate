@@ -44,6 +44,14 @@ export const trackWatchTime = storage.defineItem<boolean>('sync:trackWatchTime',
 /** Which range the popup shows. */
 export const statsRange = storage.defineItem<'today' | 'week' | 'month'>('local:statsRange', { fallback: 'today' });
 
+// ---- Ask video ----
+
+/** Answer as written text or as speech (plus the text). */
+export const askOutput = storage.defineItem<'text' | 'audio'>('sync:askOutput', { fallback: 'text' });
+
+/** Voice for spoken answers (one of the model's voices). */
+export const voice = storage.defineItem<string>('sync:voice', { fallback: 'female-american-english' });
+
 // ---- AI ----
 
 export const ollamaUrl = storage.defineItem<string>('sync:ollamaUrl', { fallback: 'http://127.0.0.1:11434' });

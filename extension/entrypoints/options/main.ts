@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
-import { Ollama, compareVersions } from '@/lib/ollama';
+import { Ollama, compareVersions, ollamaFor } from '@/lib/ollama';
+import { parseWav, joinWav } from '@/lib/wav';
 import { send } from '@/lib/messages';
 import * as settings from '@/lib/settings';
 import { watchLog } from '@/lib/watchtime';
@@ -57,7 +58,7 @@ let polling: ReturnType<typeof setTimeout> | undefined;
 async function check() {
   clearTimeout(polling);
   const [url, modelName] = await Promise.all([settings.ollamaUrl.getValue(), settings.model.getValue()]);
-  const ollama = new Ollama(url);
+  const ollama = await ollamaFor(url);
 
   const version = await ollama.version();
   if (!version) {
@@ -309,6 +310,45 @@ clearBtn.addEventListener('click', async () => {
   setTimeout(() => (status.textContent = ''), 2500);
 });
 
+// ---- Voice ----
+
+const voiceSel = $<HTMLSelectElement>('#voice');
+const voiceStatus = $('#voiceStatus');
+
+async function loadVoices() {
+  const [url, modelName, current] = await Promise.all([
+    settings.ollamaUrl.getValue(),
+    settings.model.getValue(),
+    settings.voice.getValue(),
+  ]);
+  let voices: string[] = [];
+  try {
+    voices = await (await ollamaFor(url)).voices(modelName);
+  } catch {
+    /* Ollama not running: show the saved voice only */
+  }
+  if (!voices.includes(current)) voices.unshift(current);
+  voiceSel.replaceChildren(...voices.map((v) => new Option(v.replace(/-/g, ' '), v, false, v === current)));
+}
+
+voiceSel.addEventListener('change', () => void settings.voice.setValue(voiceSel.value).then(() => flash('Saved')));
+
+$('#playVoice').addEventListener('click', async () => {
+  voiceStatus.textContent = 'Speaking…';
+  voiceStatus.classList.remove('err');
+  try {
+    const [url, modelName] = await Promise.all([settings.ollamaUrl.getValue(), settings.model.getValue()]);
+    const wav = await (await ollamaFor(url)).speech(modelName, 'This is how your spoken answers will sound.', voiceSel.value);
+    const audio = new Audio(URL.createObjectURL(new Blob([joinWav([parseWav(wav)])], { type: 'audio/wav' })));
+    await audio.play();
+    voiceStatus.textContent = '';
+  } catch (e) {
+    voiceStatus.textContent = (e as Error).message;
+    voiceStatus.classList.add('err');
+  }
+});
+
+void loadVoices();
 void loadForm();
 void check();
 void checkCompanion();

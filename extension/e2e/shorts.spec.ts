@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, openYouTube, test } from './fixtures';
 
 const SEARCH = 'https://www.youtube.com/results?search_query=learn+python';
 
@@ -29,7 +29,7 @@ function visibleVideos(page: Page) {
 }
 
 async function loadSearch(page: Page) {
-  await page.goto(SEARCH, { waitUntil: 'domcontentloaded' });
+  await openYouTube(page, SEARCH, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('ytd-video-renderer', { timeout: 30_000 });
   await page.waitForTimeout(3000); // let the Shorts shelf render
 }
@@ -51,7 +51,7 @@ test('search results show videos but no Shorts', async ({ context }) => {
 test('a /shorts/ URL opens in the normal player', async ({ context, extensionId }) => {
   expect(extensionId).toMatch(/^[a-p]{32}$/); // service worker is up, rules are synced
   const page = await context.newPage();
-  await page.goto('https://www.youtube.com/shorts/aircAruvnKk', { waitUntil: 'domcontentloaded' });
+  await openYouTube(page, 'https://www.youtube.com/shorts/aircAruvnKk', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/watch\?v=aircAruvnKk/);
 });
 

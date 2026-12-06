@@ -89,13 +89,22 @@ export const NOTES_SYSTEM =
   'You take notes on part of a YouTube video transcript. Keep facts, names, numbers and the [timestamps]. ' +
   'Write compact bullet notes, focusing on anything related to the question.';
 
-/** System prompt for the answer; `source` is "transcript" or "notes taken from the transcript". */
-export function answerSystem(source: string): string {
+/**
+ * System prompt for the answer. `source` is "transcript" or "notes taken from
+ * the transcript"; the video's text itself is appended after these rules.
+ */
+export function answerSystem(source: string, output: 'text' | 'audio'): string {
+  const style =
+    output === 'audio'
+      ? 'Your answer will be read aloud. Write plain spoken sentences: no markdown, no bullet symbols, ' +
+        'no timestamps in brackets. Keep it under 150 words.'
+      : 'Be concise. Use short paragraphs or bullet points. Mention [m:ss] timestamps from the transcript ' +
+        'when they help the viewer jump to the right moment.';
   return (
-    `You answer questions about a YouTube video using only the provided ${source}. ` +
+    `You answer questions about a YouTube video using only the ${source} below. ` +
     "If it doesn't contain the answer, say so plainly. Answer in the same language as the question. " +
-    'Be concise. Use short paragraphs or bullet points. Mention [m:ss] timestamps from the transcript ' +
-    'when they help the viewer jump to the right moment.'
+    'Use the earlier conversation to understand follow-up questions. ' +
+    style
   );
 }
 

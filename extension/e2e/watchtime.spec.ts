@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { expect, openYouTube, test } from './fixtures';
 
 test.beforeAll(async () => {
   const up = await fetch('http://127.0.0.1:11434/api/version').then((r) => r.ok, () => false);
@@ -7,7 +7,7 @@ test.beforeAll(async () => {
 
 test('counts playing time per category and shows it in the popup', async ({ context, extensionId }) => {
   const page = await context.newPage();
-  await page.goto('https://www.youtube.com/watch?v=aircAruvnKk', { waitUntil: 'domcontentloaded' });
+  await openYouTube(page, 'https://www.youtube.com/watch?v=aircAruvnKk', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#movie_player video', { timeout: 30_000 });
 
   // Play muted, wait out any ad, then let ~20 s of the real video play.

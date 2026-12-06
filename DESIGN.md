@@ -257,8 +257,11 @@ sequenceDiagram
   transcript goes in the system message.
 - **Timestamps:** text answers cite `[m:ss]`; the panel turns these into links that jump to
   that moment.
-- **Speech (M4):** formatting is removed and the text is spoken in pieces by Ollama's
-  `/v1/audio/speech`, called from the extension.
+- **Speech:** the answer is written for listening (plain sentences, no markdown or
+  timestamps, under 150 words), then spoken in pieces by Ollama's `/v1/audio/speech` in the
+  voice chosen in settings (the list comes from the model via `/api/show`). Ollama only returns
+  WAV or raw PCM, so the extension joins the WAV pieces itself and writes one header with the
+  right sizes; no ffmpeg is involved. The panel plays it and pauses the YouTube video.
 - **Stop:** closing the panel's connection aborts the Ollama request and sends the companion a
   `cancel`, which kills the running `yt-dlp`/`ffmpeg`.
 

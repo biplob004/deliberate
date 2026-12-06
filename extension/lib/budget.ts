@@ -43,3 +43,30 @@ export function splitByTokens(text: string, budget: number): string[] {
   if (cur.length) pieces.push(cur.join('\n'));
   return pieces;
 }
+
+/** One earlier question and answer in an Ask conversation. */
+export interface Turn {
+  q: string;
+  a: string;
+}
+
+/** Tokens of earlier conversation sent with a question. */
+export const HISTORY_BUDGET = 700;
+/** Long earlier answers are shortened to this many characters. */
+export const HISTORY_ANSWER_CHARS = 1200;
+
+/** The newest turns that fit the history budget, oldest first, plus their token count. */
+export function trimHistory(turns: Turn[], budget = HISTORY_BUDGET): { turns: Turn[]; tokens: number } {
+  const kept: Turn[] = [];
+  let used = 0;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const q = turns[i]!.q.slice(0, 500);
+    let a = turns[i]!.a;
+    if (a.length > HISTORY_ANSWER_CHARS) a = `${a.slice(0, HISTORY_ANSWER_CHARS)} …`;
+    const t = estimateTokens(q + a);
+    if (used + t > budget) break;
+    kept.unshift({ q, a });
+    used += t;
+  }
+  return { turns: kept, tokens: used };
+}
