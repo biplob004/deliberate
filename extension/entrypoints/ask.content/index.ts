@@ -52,9 +52,31 @@ function watchPageVideo(): { id: string; title: string } | null {
 
 export default defineContentScript({
   matches: ['*://*.youtube.com/*'],
+  // Early, so the key guard below is registered before YouTube's own shortcuts.
+  runAt: 'document_start',
 
-  main(ctx) {
+  async main(ctx) {
     if (window.top !== window || !extensionAlive()) return;
+
+    // The panel lives in a shadow root, so to YouTube a key typed in its text
+    // box looks like it came from a plain element, and YouTube's shortcuts react
+    // (space pauses, k/j/l/f/m and arrows too). Stop such keys at the window,
+    // before they travel down to YouTube's listeners; typing still works because
+    // stopping an event doesn't cancel the typed character.
+    let panelRef: AskPanel | null = null;
+    const guard = (e: Event) => {
+      if (!panelRef?.owns(e)) return;
+      e.stopImmediatePropagation();
+      panelRef.handleKey(e as KeyboardEvent);
+    };
+    for (const type of ['keydown', 'keypress', 'keyup'] as const) {
+      ctx.addEventListener(window, type, guard, { capture: true });
+    }
+
+    if (!document.body) {
+      await new Promise<void>((resolve) => document.addEventListener('DOMContentLoaded', () => resolve(), { once: true }));
+    }
+    if (!extensionAlive()) return;
     const style = document.createElement('style');
     style.textContent = CSS;
     document.documentElement.appendChild(style);
@@ -99,7 +121,7 @@ export default defineContentScript({
       openSetup: () => void send('open-setup', {}),
       audioPlaying: () => mainVideo()?.pause(),
       setOutput: (o) => void askOutput.setValue(o),
-      seekTo: (videoId, seconds) => {
+      seekTo: (videoId: string, seconds: number) => {
         const v = mainVideo();
         if (watchPageVideo()?.id !== videoId || !v) return false;
         v.currentTime = seconds;
@@ -133,6 +155,7 @@ export default defineContentScript({
       port?.disconnect();
       panel.destroy();
     });
+    panelRef = panel;
     void askOutput.getValue().then((o) => panel.setOutput(o), () => {});
     ctx.onInvalidated(askOutput.watch((o) => panel.setOutput(o))); // changed in another tab or in settings
 

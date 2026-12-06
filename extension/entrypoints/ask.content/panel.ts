@@ -136,15 +136,30 @@ export class AskPanel {
     }
     this.askBtn.addEventListener('click', () => (this.busy ? this.actions.stop() : this.submit(this.input.value)));
     this.sumBtn.addEventListener('click', () => !this.busy && this.submit(''));
-    this.input.addEventListener('keydown', (e) => {
-      e.stopPropagation(); // keep YouTube's keyboard shortcuts out of the text box
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        if (!this.busy) this.submit(this.input.value);
-      }
-      if (e.key === 'Escape') this.close();
-    });
     document.body.appendChild(host);
+  }
+
+  /** True if the event happened inside this panel (or its Ask this video button). */
+  owns(e: Event): boolean {
+    return e.composedPath().includes(this.root.host);
+  }
+
+  /**
+   * The panel's own keys. Called by the window-level key guard, which stops
+   * every key typed in the panel before YouTube's shortcuts can see it (so the
+   * text box's own listeners never get them either).
+   */
+  handleKey(e: KeyboardEvent) {
+    if (e.type !== 'keydown' || e.target !== this.root.host || this.root.activeElement !== this.input) {
+      if (e.type === 'keydown' && e.key === 'Escape') this.close();
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      if (!this.busy) this.submit(this.input.value);
+    } else if (e.key === 'Escape') {
+      this.close();
+    }
   }
 
   /** Removes the panel (when this copy of the script is replaced). */

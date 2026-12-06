@@ -92,7 +92,7 @@ test('remembers the conversation for follow-up questions, and Clear forgets it',
 
   // Only answerable with the previous turn.
   await p.locator('textarea').fill('Repeat your previous answer in French, in one sentence.');
-  await p.locator('.ask').click();
+  await p.locator('textarea').press('Enter'); // Enter sends (handled by the panel's key guard)
   await expect(p.locator('.a')).toHaveCount(2, { timeout: 120_000 });
   const second = (await p.locator('.a').last().textContent()) ?? '';
   console.log('follow-up:', second);
