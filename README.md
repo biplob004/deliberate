@@ -4,13 +4,16 @@
 titles until you choose what you came for, and lets you ask any video a question with local
 AI. See [DESIGN.md](DESIGN.md) for the full design.
 
+**To install it, follow [INSTALL.md](INSTALL.md)** (about 10 minutes, no terminal needed).
+Privacy: [PRIVACY.md](PRIVACY.md). The rest of this page is for developers.
+
 ## Status
 
 | Milestone | State |
 | --- | --- |
 | M1: Core (TypeScript + WXT skeleton, YouTube module, No Shorts, tests) | ✅ Done |
 | M2: Focus mode (Setup page, AI queue, sorting, category bar, Load more) | ✅ Done |
-| M3: Companion + Ask video (Go companion, captions → audio fallback, text answers, Stop) | ✅ Done |
+| M3: Companion + Ask video (Go companion, answers from captions, Stop) | ✅ Done |
 | Watch time per category in the popup; all settings on the Setup and settings page | ✅ Done |
 | M4: Spoken answers (voice picker) and conversation memory per video | ✅ Done |
 | M5: Installers and store release | Next |
@@ -38,8 +41,8 @@ go build -o bin/deliberate-companion ./cmd/deliberate-companion
 ```
 
 Then open the extension's Setup page and click **Turn on Ask video**. The companion downloads
-`yt-dlp` on first use (and Deno, if the computer has neither Node.js nor Deno). Videos without
-captions also need `ffmpeg`.
+`yt-dlp` on first use (and Deno, if the computer has neither Node.js nor Deno). Ask answers
+from the video's captions; videos without captions show "no captions".
 
 | Companion command | What it does |
 | --- | --- |
@@ -99,7 +102,7 @@ companion/                     Go, no dependencies outside the standard library
     ├── nativemsg/             length-prefixed JSON framing
     ├── selfinstall/           copy to the user folder, register with every browser
     ├── tools/                 yt-dlp (+ Deno) download, checksum check, daily update
-    ├── transcript/            caption choice, json3 parsing, audio fallback, cache
+    ├── transcript/            caption choice, json3 parsing, cache
     └── server/                request handling, progress, cancel
 ```
 

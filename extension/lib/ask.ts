@@ -38,7 +38,7 @@ export async function ask(req: AskRequest, emit: (e: AskEvent) => void, signal: 
       settings.model.getValue(),
       settings.voice.getValue(),
     ]);
-    const tr = await companion.transcript(req.videoId, { ollamaUrl, model }, (msg) => emit({ type: 'progress', msg }), signal);
+    const tr = await companion.transcript(req.videoId, (msg) => emit({ type: 'progress', msg }), signal);
     emit({ type: 'source', source: tr.source, title: tr.title });
 
     const ollama = await ollamaFor(ollamaUrl);

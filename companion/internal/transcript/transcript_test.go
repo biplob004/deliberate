@@ -71,7 +71,7 @@ func TestClassifyErrors(t *testing.T) {
 }
 
 func TestRejectsBadIDs(t *testing.T) {
-	_, err := Get(nil, nil, "../../etc", AI{}, func(string) {})
+	_, err := Get(nil, nil, "../../etc", func(string) {})
 	if e, ok := err.(*Error); !ok || e.Code != "BAD_REQUEST" {
 		t.Errorf("got %v", err)
 	}

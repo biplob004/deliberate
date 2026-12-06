@@ -14,7 +14,8 @@ const E2E = !!process.env.DELIBERATE_E2E;
 
 export default defineConfig({
   manifestVersion: 3,
-  outDir: E2E ? '.output-e2e' : '.output',
+  // Separate folders so test and store builds never replace the build loaded in Chrome.
+  outDir: E2E ? '.output-e2e' : process.env.DELIBERATE_STORE ? '.output-store' : '.output',
   manifest: ({ browser }) => ({
     name: 'Deliberate',
     description: 'Watch YouTube on purpose. No Shorts, no doomscrolling, local AI.',

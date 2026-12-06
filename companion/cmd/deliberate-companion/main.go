@@ -1,4 +1,4 @@
-// deliberate-companion fetches YouTube transcripts for Deliberate's Ask video.
+// deliberate-companion fetches YouTube captions for Deliberate's Ask video.
 //
 // Double-click it (or run it with no arguments) to install it for the current
 // user. After that the browser starts it when needed.
@@ -100,20 +100,12 @@ func printTranscript(id string) {
 	if err != nil {
 		exit("%v", err)
 	}
-	ai := transcript.AI{OllamaURL: envOr("OLLAMA_URL", "http://127.0.0.1:11434"), Model: envOr("MODEL", "lfm3-omni")}
-	r, err := transcript.Get(ctx, t, id, ai, progress)
+	r, err := transcript.Get(ctx, t, id, progress)
 	if err != nil {
 		exit("%v", err)
 	}
 	fmt.Fprintf(os.Stderr, "· %s | %s | %s | source: %s\n", r.Title, r.Channel, transcript.Timestamp(r.Duration), r.Source)
 	fmt.Println(r.Text)
-}
-
-func envOr(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
 }
 
 func exit(format string, a ...any) {

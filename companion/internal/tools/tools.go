@@ -1,8 +1,7 @@
-// Package tools finds or downloads the programs the companion runs:
-// yt-dlp (always the official standalone build, kept up to date), a
-// JavaScript runtime that yt-dlp needs for YouTube (system Node.js or Deno,
-// otherwise a downloaded Deno), and ffmpeg (needed only for videos without
-// captions).
+// Package tools finds or downloads the programs the companion runs: yt-dlp
+// (always the official standalone build, kept up to date) and a JavaScript
+// runtime that yt-dlp needs for YouTube (system Node.js or Deno, otherwise a
+// downloaded Deno).
 package tools
 
 import (
@@ -27,8 +26,7 @@ import (
 
 // Tools are resolved program paths.
 type Tools struct {
-	YtDlp  string
-	FFmpeg string // empty if not found
+	YtDlp string
 	// JSRuntime is the value for yt-dlp's --js-runtimes, e.g. "node:/usr/bin/node".
 	JSRuntime string
 }
@@ -36,7 +34,6 @@ type Tools struct {
 // Status describes what's present without downloading anything.
 type Status struct {
 	YtDlp     string `json:"ytdlp"`     // version, or "" if not downloaded yet
-	FFmpeg    bool   `json:"ffmpeg"`    // found on this computer
 	JSRuntime string `json:"jsRuntime"` // "node", "deno", or ""
 }
 
@@ -46,7 +43,7 @@ func ytDlpPath() string { return filepath.Join(paths.ToolsDir(), paths.Exe("yt-d
 
 // CurrentStatus reports tool availability without side effects.
 func CurrentStatus(ctx context.Context) Status {
-	s := Status{FFmpeg: findFFmpeg() != ""}
+	s := Status{}
 	if _, err := os.Stat(ytDlpPath()); err == nil {
 		out, err := exec.CommandContext(ctx, ytDlpPath(), "--version").Output()
 		if err == nil {
@@ -65,7 +62,7 @@ func Ensure(ctx context.Context, progress func(string)) (*Tools, error) {
 	if err := os.MkdirAll(paths.ToolsDir(), 0o755); err != nil {
 		return nil, err
 	}
-	t := &Tools{YtDlp: ytDlpPath(), FFmpeg: findFFmpeg()}
+	t := &Tools{YtDlp: ytDlpPath()}
 
 	if _, err := os.Stat(t.YtDlp); err != nil {
 		progress("Downloading yt-dlp (one time)…")
@@ -124,11 +121,6 @@ func findFirst(cands ...string) string {
 		}
 	}
 	return ""
-}
-
-func findFFmpeg() string {
-	return findFirst(paths.Exe("ffmpeg"), "/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/homebrew/bin/ffmpeg",
-		filepath.Join(paths.ToolsDir(), paths.Exe("ffmpeg")))
 }
 
 func findJSRuntime() string {

@@ -6,3 +6,6 @@ playwright-report/
 *.pem
 .output-e2e/
 companion/bin/
+.output-store/
+dist/
+companion/stage/

@@ -89,8 +89,8 @@ Manifest V3 extensions).
 ### 4.2 The companion: Go (single binary), over Native Messaging
 
 Ask video needs something outside the browser, because browsers can no longer fetch
-YouTube captions or audio (see [Lessons](#11-lessons-from-the-prototype)). That something has
-to run `yt-dlp` and `ffmpeg`.
+YouTube captions (see [Lessons](#11-lessons-from-the-prototype)). That something has to run
+`yt-dlp`.
 
 | Option | Pros | Cons |
 | --- | --- | --- |
@@ -112,8 +112,10 @@ to run `yt-dlp` and `ffmpeg`.
 - **`yt-dlp` stays current.** The companion downloads the official standalone `yt-dlp`
   binary on first run and runs `yt-dlp -U` at most once a day. YouTube changes often, and
   an outdated `yt-dlp` was the prototype's most common failure.
-- **`ffmpeg`:** uses the system's copy when present; otherwise downloads a static build on first
-  use.
+- **Captions only, no `ffmpeg`.** Ask works from captions (manual or YouTube's auto-generated
+  ones), which most videos have. An audio fallback was built and tested, then removed: it
+  needed `ffmpeg` (a 60–200 MB download per OS, with no checksummed macOS source), and the
+  payoff was small. Videos without captions get a clear "no captions" message.
 
 Python remains a good choice for a personal tool, and the prototype proves the pipeline.
 For something other people install from a LinkedIn link, a single binary is the better
@@ -144,7 +146,7 @@ flowchart LR
   subgraph Local["Your machine"]
     OL["Ollama<br/>lfm3-omni"]
     CO["deliberate-companion (Go)"]
-    YT["yt-dlp + ffmpeg"]
+    YT["yt-dlp"]
   end
   CS2 -- "classify(video)" --> BG
   CS3 -- "ask(video, question)" --> BG
@@ -152,7 +154,6 @@ flowchart LR
   BG -- "HTTP /api/chat (answers), /v1/audio/speech" --> OL
   BG -- "Native Messaging" --> CO
   CO --> YT
-  CO -- "/v1/audio/transcriptions" --> OL
   POP --> BG
 ```
 
@@ -222,7 +223,7 @@ sequenceDiagram
   participant P as Ask panel
   participant B as Background
   participant C as Companion (Go)
-  participant Y as yt-dlp / ffmpeg
+  participant Y as yt-dlp
   participant O as Ollama (lfm3-omni)
   P->>B: ask(videoId, question) over a port
   Note over B: pause card sorting
@@ -232,8 +233,7 @@ sequenceDiagram
   else captions exist
     C->>Y: yt-dlp -J, then the best caption track (json3)
   else no captions
-    C->>Y: download audio, split into 3-min pieces
-    C->>O: /v1/audio/transcriptions (per piece)
+    C-->>B: error NO_CAPTIONS
   end
   C-->>B: transcript (in parts under 1 MB)
   opt transcript longer than context
@@ -263,7 +263,7 @@ sequenceDiagram
   WAV or raw PCM, so the extension joins the WAV pieces itself and writes one header with the
   right sizes; no ffmpeg is involved. The panel plays it and pauses the YouTube video.
 - **Stop:** closing the panel's connection aborts the Ollama request and sends the companion a
-  `cancel`, which kills the running `yt-dlp`/`ffmpeg`.
+  `cancel`, which kills the running `yt-dlp`.
 
 ### 6.4 Extension ↔ companion protocol
 
@@ -271,14 +271,14 @@ Every message carries a request `id`. All messages are JSON.
 
 | Request (→ companion) | Replies (← companion) |
 | --- | --- |
-| `{id, type:"hello"}` | `{id, type:"hello", version, tools:{ytdlp, ffmpeg, jsRuntime}}` |
+| `{id, type:"hello"}` | `{id, type:"hello", version, tools:{ytdlp, jsRuntime}}` |
 | `{id, type:"prepare"}` (download/update tools) | `{id, type:"progress", msg}`…, then `{id, type:"ready", tools}` |
-| `{id, type:"transcript", videoId, ollamaUrl, model}` | `{id, type:"progress", msg}`…, then `{id, type:"transcript", meta:{title, channel, duration, language, source}, parts}` and `{id, type:"text", seq, text}` × parts |
+| `{id, type:"transcript", videoId}` | `{id, type:"progress", msg}`…, then `{id, type:"transcript", meta:{title, channel, duration, language, source}, parts}` and `{id, type:"text", seq, text}` × parts |
 | `{id, type:"cancel", target}` | stops request `target` |
 
 Any request can end with `{id, type:"error", code, msg}`. Codes are stable so the panel can
 show a specific fix: `COMPANION_MISSING`, `COMPANION_PERMISSION`, `TOOLS_MISSING`,
-`FFMPEG_MISSING`, `YTDLP_BLOCKED`, `VIDEO_UNAVAILABLE`, `NO_SPEECH`, `TOO_LONG`, `OLLAMA_DOWN`,
+`YTDLP_BLOCKED`, `VIDEO_UNAVAILABLE`, `NO_CAPTIONS`, `OLLAMA_DOWN`,
 `MODEL_MISSING`, `CANCELLED`.
 
 Transcript text is split into parts of 256 KB so no message reaches Native Messaging's 1 MB
@@ -295,7 +295,6 @@ limit.
 | Selected category | `chrome.storage.local` | Until changed |
 | Ask conversations | Tab memory | Until the tab closes |
 | Transcripts | Companion cache directory (per OS) | 30 days, maximum 500 MB |
-| Downloaded audio | Temporary directory | Deleted after transcription |
 
 Nothing is sent anywhere except the user's own Ollama and, through `yt-dlp`, YouTube itself.
 No analytics or telemetry.
@@ -351,7 +350,7 @@ popup. It runs a checklist and shows exactly one next action at a time:
 | Model downloaded | `GET /api/tags` lists `lfm3-omni` | **Download AI model** button. The extension calls `POST /api/pull` itself and shows a live progress bar, so the user never runs `ollama pull`. |
 | Speed test | Sorts 3 sample videos and times them | On slow machines (no GPU, over 3 s per video), offers **Light mode**: sort by title only, without the image. |
 | Companion connected | Native Messaging `hello` | **Download companion** for the detected OS, with one line of instructions |
-| `yt-dlp` and `ffmpeg` ready | Reported by the companion's `hello` | The companion downloads them itself; the page shows its progress. |
+| `yt-dlp` ready | Reported by the companion's `hello` | The companion downloads it itself (and Deno if there's no JavaScript runtime); the page shows its progress. |
 
 When every check passes, the page shows a short tour of the three features and closes.
 
@@ -382,8 +381,8 @@ GitHub Releases by a build pipeline:
 After that, the browser starts the companion when it's needed and stops it afterwards. There's
 no background service and nothing to start at login.
 
-**On first use**, the companion downloads the standalone `yt-dlp` and, if the system has
-none, a static `ffmpeg` build into its own folder. It keeps `yt-dlp` current (at most one
+**On first use**, the companion downloads the standalone `yt-dlp` (and Deno, if the computer
+has neither Node.js nor Deno) into its own folder. It keeps `yt-dlp` current (at most one
 update check a day), and checks GitHub Releases for a newer companion when the extension
 connects.
 
@@ -434,8 +433,8 @@ deliberate/
 │   ├── cmd/deliberate-companion/
 │   ├── internal/
 │   │   ├── nativemsg/            length-prefixed JSON framing
-│   │   ├── tools/                download + update yt-dlp, find ffmpeg
-│   │   ├── transcript/           caption selection, json3 parsing, audio fallback
+│   │   ├── tools/                download + update yt-dlp (and Deno if needed)
+│   │   ├── transcript/           caption selection, json3 parsing, cache
 │   │   ├── answer/               token budgeting, note condensing, history
 │   │   └── speech/               TTS, PCM → MP3, chunking
 │   │   ├── selfinstall/          copy to user folder, register with every browser, uninstall
@@ -500,7 +499,6 @@ Measured on the prototype (RTX 3060, `lfm3-omni`):
 | Answer, 20-minute video with captions | < 10 s |
 | Summary, 1-hour video | < 25 s |
 | Spoken answer | + 2–5 s |
-| No captions | ~1 s per minute of audio + download |
 
 ---
 
@@ -510,7 +508,7 @@ Measured on the prototype (RTX 3060, `lfm3-omni`):
 | --- | --- |
 | **M1: Core** | WXT + TypeScript skeleton, `youtube.ts`, No Shorts, fixture tests |
 | **M2: Focus** | Setup page (Ollama check, one-click model download, speed test), AI scheduler, classification with schema + cache, category bar, Load more |
-| **M3: Companion** | Go companion that installs itself, Native Messaging, captions → audio fallback, text answers |
+| **M3: Companion** | Go companion that installs itself, Native Messaging, captions, text answers |
 | **M4: Voice + memory** | Speech output, conversation history, timestamp links |
 | **M5: Ship** | Companion builds for Windows, macOS and Linux on GitHub Releases, Chrome Web Store listing, Firefox build, install tested on a clean PC per OS, daily canary |
 
@@ -528,10 +526,10 @@ Ideas after v1:
 **Deliberate: watch YouTube on purpose.**
 A browser extension that removes Shorts and hides every thumbnail and title until you pick
 what you came for. A local vision model sorts videos into categories, and you can ask any
-video a question, answered in text or speech, before you watch it. Captions are used when
-available; otherwise the audio is transcribed. Everything runs on your own machine with
+video a question, answered in text or speech, before you watch it, straight from its
+captions. Everything runs on your own machine with
 Ollama and `lfm3-omni`: no cloud, no tracking. Setup takes about 10 minutes and is guided by
 the extension, with no terminal needed.
 
 **Built with:** TypeScript (WXT, Manifest V3) · Go · Chrome Native Messaging · Ollama ·
-`lfm3-omni` · yt-dlp · ffmpeg · Playwright
+`lfm3-omni` · yt-dlp · Playwright

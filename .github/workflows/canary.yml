@@ -1,0 +1,27 @@
+name: YouTube canary
+
+# Once a day, check that Shorts hiding still works on live YouTube, so layout
+# changes are caught early. Needs no Ollama; tests skip themselves if Google
+# answers with its "unusual traffic" check (common on shared CI addresses).
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:e2e
+      - run: npx playwright test e2e/shorts.spec.ts

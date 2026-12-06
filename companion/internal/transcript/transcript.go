@@ -1,6 +1,6 @@
-// Package transcript gets the spoken text of a YouTube video: from its
-// captions when it has them, otherwise by downloading the audio and having
-// Ollama transcribe it in pieces. Results are cached on disk.
+// Package transcript gets the spoken text of a YouTube video from its
+// captions (manual or YouTube's auto-generated ones). Results are cached on
+// disk. Videos without captions are reported as NO_CAPTIONS.
 package transcript
 
 import (
@@ -9,9 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"mime/multipart"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,19 +21,10 @@ import (
 	"deliberate/companion/internal/tools"
 )
 
-const (
-	ChunkSeconds    = 180         // audio piece length for transcription
-	MaxAudioSeconds = 4 * 60 * 60 // longer videos without captions are refused
-	CacheDays       = 30
-)
+// CacheDays is how long transcripts are kept.
+const CacheDays = 30
 
 var videoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
-
-// AI says which Ollama server and model transcribe audio.
-type AI struct {
-	OllamaURL string `json:"ollamaUrl"`
-	Model     string `json:"model"`
-}
 
 // Result is a video's transcript and details.
 type Result struct {
@@ -45,7 +33,7 @@ type Result struct {
 	Channel  string  `json:"channel"`
 	Duration float64 `json:"duration"`
 	Language string  `json:"language"`
-	// Source is "captions (en)", "auto-captions (en)" or "audio".
+	// Source is "captions (en)" or "auto-captions (en)".
 	Source string `json:"source"`
 	// Text has a "[m:ss]" marker about once a minute.
 	Text string `json:"text"`
@@ -64,7 +52,7 @@ func fail(code, format string, a ...any) error {
 }
 
 // Get returns the transcript, from the cache when possible.
-func Get(ctx context.Context, t *tools.Tools, id string, ai AI, progress func(string)) (*Result, error) {
+func Get(ctx context.Context, t *tools.Tools, id string, progress func(string)) (*Result, error) {
 	if !videoID.MatchString(id) {
 		return nil, fail("BAD_REQUEST", "not a YouTube video ID: %q", id)
 	}
@@ -94,26 +82,19 @@ func Get(ctx context.Context, t *tools.Tools, id string, ai AI, progress func(st
 	}
 
 	res := &Result{VideoID: id, Title: info.Title, Channel: info.channel(), Duration: info.Duration, Language: info.Language}
-	// DELIBERATE_FORCE_AUDIO=1 skips captions, to test the audio path.
-	if track := PickCaptionTrack(&info); track != nil && os.Getenv("DELIBERATE_FORCE_AUDIO") == "" {
-		progress("Reading " + track.Label + "…")
-		text, err := downloadCaptions(ctx, t, infoPath, tmp, track)
-		if err == nil && len(strings.Fields(text)) >= 20 {
-			res.Source, res.Text = track.Label, text
-		} else {
-			progress("Captions unusable; using the audio instead")
-		}
+	track := PickCaptionTrack(&info)
+	if track == nil {
+		return nil, fail("NO_CAPTIONS", "This video has no captions, so Ask can't read it.")
 	}
-	if res.Text == "" {
-		text, err := transcribeAudio(ctx, t, infoPath, tmp, &info, ai, progress)
-		if err != nil {
-			return nil, err
-		}
-		res.Source, res.Text = "audio", text
+	progress("Reading " + track.Label + "…")
+	text, err := downloadCaptions(ctx, t, infoPath, tmp, track)
+	if err != nil {
+		return nil, err
 	}
-	if strings.TrimSpace(res.Text) == "" {
-		return nil, fail("NO_SPEECH", "This video has no speech to answer from.")
+	if len(strings.Fields(text)) < 20 {
+		return nil, fail("NO_CAPTIONS", "This video's captions are almost empty, so Ask can't read it.")
 	}
+	res.Source, res.Text = track.Label, text
 	toCache(res)
 	return res, nil
 }
@@ -318,85 +299,6 @@ func Timestamp(sec float64) string {
 		return fmt.Sprintf("%d:%02d:%02d", h, m, s%60)
 	}
 	return fmt.Sprintf("%d:%02d", m, s%60)
-}
-
-// ---- audio fallback ----
-
-func transcribeAudio(ctx context.Context, t *tools.Tools, infoPath, tmp string, info *Info, ai AI, progress func(string)) (string, error) {
-	if info.Duration > MaxAudioSeconds {
-		return "", fail("TOO_LONG", "This video has no captions and is too long to transcribe (%s).", Timestamp(info.Duration))
-	}
-	if t.FFmpeg == "" {
-		return "", fail("FFMPEG_MISSING", "This video has no captions. Transcribing its audio needs ffmpeg, which isn't installed.")
-	}
-	progress("No captions. Downloading the audio…")
-	if _, err := ytdlp(ctx, t, "--load-info-json", infoPath, "-f", "ba[abr<=64]/ba/worstaudio",
-		"-o", filepath.Join(tmp, "audio.%(ext)s")); err != nil {
-		return "", err
-	}
-	src, _ := filepath.Glob(filepath.Join(tmp, "audio.*"))
-	if len(src) == 0 {
-		return "", fail("YTDLP_ERROR", "The audio download produced no file.")
-	}
-	seg := exec.CommandContext(ctx, t.FFmpeg, "-loglevel", "error", "-i", src[0], "-ac", "1", "-ar", "16000",
-		"-f", "segment", "-segment_time", fmt.Sprint(ChunkSeconds), filepath.Join(tmp, "part%04d.wav"))
-	if out, err := seg.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("ffmpeg: %v: %s", err, firstLine(string(out)))
-	}
-	parts, _ := filepath.Glob(filepath.Join(tmp, "part*.wav"))
-	sort.Strings(parts)
-
-	var b strings.Builder
-	for i, p := range parts {
-		progress(fmt.Sprintf("Transcribing audio %d/%d…", i+1, len(parts)))
-		text, err := transcribeFile(ctx, ai, p)
-		if err != nil {
-			return "", err
-		}
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		}
-		fmt.Fprintf(&b, "[%s] %s", Timestamp(float64(i*ChunkSeconds)), strings.TrimSpace(text))
-	}
-	return b.String(), nil
-}
-
-func transcribeFile(ctx context.Context, ai AI, path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	_ = mw.WriteField("model", ai.Model)
-	fw, _ := mw.CreateFormFile("file", filepath.Base(path))
-	if _, err := io.Copy(fw, f); err != nil {
-		return "", err
-	}
-	mw.Close()
-
-	req, _ := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(ai.OllamaURL, "/")+"/v1/audio/transcriptions", &body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	resp, err := (&http.Client{Timeout: 10 * time.Minute}).Do(req)
-	if err != nil {
-		return "", fail("OLLAMA_DOWN", "Can't reach Ollama at %s.", ai.OllamaURL)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == 404 {
-		return "", fail("MODEL_MISSING", "Model %q isn't downloaded in Ollama.", ai.Model)
-	}
-	if resp.StatusCode != 200 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
-		return "", fail("OLLAMA_ERROR", "Ollama transcription failed (HTTP %d): %s", resp.StatusCode, b)
-	}
-	var out struct {
-		Text string `json:"text"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", err
-	}
-	return out.Text, nil
 }
 
 // ---- cache ----

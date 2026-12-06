@@ -5,7 +5,6 @@ export const COMPANION_HOST = 'com.deliberate.companion';
 
 export interface ToolStatus {
   ytdlp: string; // version, or "" before the first download
-  ffmpeg: boolean;
   jsRuntime: string; // "node", "deno" or ""
 }
 
@@ -15,7 +14,7 @@ export interface TranscriptMeta {
   channel: string;
   duration: number;
   language: string;
-  source: string; // "captions (en)", "auto-captions (en)", "audio"
+  source: string; // "captions (en)" or "auto-captions (en)"
 }
 
 export interface Transcript extends TranscriptMeta {
@@ -141,10 +140,9 @@ class Companion {
     });
   }
 
-  /** The video's transcript: captions, or transcribed audio. */
+  /** The video's transcript from its captions (NO_CAPTIONS if it has none). */
   transcript(
     videoId: string,
-    ai: { ollamaUrl: string; model: string },
     onProgress: (msg: string) => void,
     signal?: AbortSignal,
   ): Promise<Transcript> {
@@ -152,7 +150,7 @@ class Companion {
     let parts: string[] = [];
     let received = 0;
     return this.request<Transcript>(
-      { type: 'transcript', videoId, ...ai },
+      { type: 'transcript', videoId },
       (m, done) => {
         if (m.type === 'progress') onProgress(m.msg);
         else if (m.type === 'transcript') {

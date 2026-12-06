@@ -1,0 +1,80 @@
+name: Release
+
+# Push a tag like v0.5.0 (matching extension/package.json) to publish a release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: companion/go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - name: Check the tag matches the extension version
+        run: |
+          want="v$(node -p "require('./extension/package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "Tag $GITHUB_REF_NAME doesn't match extension/package.json ($want)"; exit 1
+          fi
+
+      - name: Test
+        run: |
+          (cd companion && go vet ./... && go test ./...)
+          (cd extension && npm ci && npm run compile && npm test)
+
+      - name: Build the companion for every platform
+        working-directory: companion
+        run: |
+          mkdir -p ../dist
+          version="${GITHUB_REF_NAME#v}"
+          build() {
+            CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath \
+              -ldflags "-s -w -X deliberate/companion/internal/server.Version=$version" \
+              -o "$3" ./cmd/deliberate-companion
+          }
+          build windows amd64 ../dist/deliberate-companion-windows-x64.exe
+          # Browsers drop the "executable" flag on plain downloads; archives keep it,
+          # so macOS and Linux users can run the companion without a terminal.
+          pack() {
+            mkdir -p "stage/$1" && build "$2" "$3" "stage/$1/deliberate-companion" && chmod +x "stage/$1/deliberate-companion"
+            case $2 in
+              darwin) (cd "stage/$1" && zip -q "../../../dist/$1.zip" deliberate-companion) ;;
+              linux)  tar -C "stage/$1" -czf "../dist/$1.tar.gz" deliberate-companion ;;
+            esac
+          }
+          pack deliberate-companion-macos-arm64 darwin arm64
+          pack deliberate-companion-macos-x64   darwin amd64
+          pack deliberate-companion-linux-x64   linux  amd64
+          pack deliberate-companion-linux-arm64 linux  arm64
+
+      - name: Build the extension
+        working-directory: extension
+        run: |
+          # "Load unpacked" build with the fixed development ID (works with the companion as is)
+          npm run build
+          (cd .output/chrome-mv3 && zip -qr "../../../dist/deliberate-extension-${GITHUB_REF_NAME}-unpacked.zip" .)
+          # Chrome Web Store upload (no "key"; the store assigns the ID)
+          npm run zip
+          cp .output-store/*-chrome.zip "../dist/deliberate-extension-${GITHUB_REF_NAME}-chrome-web-store.zip"
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS && cat SHA256SUMS
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Deliberate $GITHUB_REF_NAME" --generate-notes

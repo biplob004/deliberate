@@ -22,10 +22,10 @@ interface Video {
 }
 
 const INTRO =
-  'Ask anything about this video, or get a summary. Deliberate reads its captions, or transcribes the audio if there are none.';
+  'Ask anything about this video, or get a summary. Deliberate answers from the video\'s captions.';
 
 /** Fix-it links shown under specific errors. */
-const SETUP_CODES = new Set(['COMPANION_MISSING', 'COMPANION_PERMISSION', 'OLLAMA_DOWN', 'MODEL_MISSING', 'TOOLS_MISSING', 'FFMPEG_MISSING']);
+const SETUP_CODES = new Set(['COMPANION_MISSING', 'COMPANION_PERMISSION', 'OLLAMA_DOWN', 'MODEL_MISSING', 'TOOLS_MISSING']);
 
 const CSS = `
   :host { all: initial; }

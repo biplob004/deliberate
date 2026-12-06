@@ -4,7 +4,7 @@
 //
 //	{type:"hello"}                                    → {type:"hello", version, tools}
 //	{type:"prepare"}                                  → progress…, {type:"ready", tools}
-//	{type:"transcript", videoId, ollamaUrl, model}    → progress…, {type:"transcript", meta, parts}, {type:"text", seq, text}×parts
+//	{type:"transcript", videoId}                      → progress…, {type:"transcript", meta, parts}, {type:"text", seq, text}×parts
 //	{type:"cancel", target}                           → stops request `target`
 //
 // Any request can end with {type:"error", code, msg}.
@@ -29,12 +29,10 @@ var Version = "dev"
 const TextPartSize = 256 * 1024
 
 type request struct {
-	ID        string `json:"id"`
-	Type      string `json:"type"`
-	VideoID   string `json:"videoId"`
-	OllamaURL string `json:"ollamaUrl"`
-	Model     string `json:"model"`
-	Target    string `json:"target"`
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	VideoID string `json:"videoId"`
+	Target  string `json:"target"`
 }
 
 type Server struct {
@@ -134,7 +132,7 @@ func (s *Server) run(ctx context.Context, req request) {
 		return
 	}
 
-	res, err := transcript.Get(ctx, t, req.VideoID, transcript.AI{OllamaURL: req.OllamaURL, Model: req.Model}, progress)
+	res, err := transcript.Get(ctx, t, req.VideoID, progress)
 	if err != nil {
 		s.sendErr(req.ID, err)
 		return

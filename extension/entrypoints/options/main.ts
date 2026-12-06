@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { Ollama, compareVersions, ollamaFor } from '@/lib/ollama';
 import { parseWav, joinWav } from '@/lib/wav';
+import { companionDownload, RELEASES_URL } from '@/lib/links';
 import { send } from '@/lib/messages';
 import * as settings from '@/lib/settings';
 import { watchLog } from '@/lib/watchtime';
@@ -37,6 +38,13 @@ function link(text: string, href: string) {
   a.href = href;
   a.target = '_blank';
   a.rel = 'noopener';
+  return a;
+}
+
+/** A secondary (outlined) link button. */
+function link2(text: string, href: string) {
+  const a = link(text, href);
+  a.className = 'button';
   return a;
 }
 
@@ -153,22 +161,12 @@ const companionStep = step('companion');
 const howto = companionStep.li.querySelector<HTMLElement>('.howto')!;
 let companionPoll: ReturnType<typeof setTimeout> | undefined;
 
-function companionHowTo(): string {
-  const p = navigator.platform.toLowerCase();
-  const file = p.startsWith('win')
-    ? 'deliberate-companion-windows-x64.exe'
-    : p.startsWith('mac')
-      ? 'deliberate-companion-macos-arm64 (Apple Silicon) or -x64 (Intel)'
-      : 'deliberate-companion-linux-x64';
+async function companionHowTo(): Promise<string> {
+  const { steps } = await companionDownload();
   return [
-    `1. Download ${file} from the project's Releases page.`,
-    '2. Run it once (double-click). It installs itself for your user and',
-    '   registers with your browsers. No admin rights needed.',
-    '3. Come back here. This page checks again every few seconds.',
-    '',
-    'Building from source instead:',
-    '  cd companion && go build -o bin/deliberate-companion ./cmd/deliberate-companion',
-    '  ./bin/deliberate-companion install',
+    ...steps.map((step, i) => `${i + 1}. ${step}`),
+    `${steps.length + 1}. It installs itself for your user (no admin rights) and registers with your browsers.`,
+    `${steps.length + 2}. Come back here. This page checks again every few seconds.`,
   ].join('\n');
 }
 
@@ -184,8 +182,10 @@ async function checkCompanion() {
     return;
   }
   if (res.state === 'missing') {
-    companionStep.set('todo', 'The companion app isn\'t installed yet.');
-    howto.textContent = companionHowTo();
+    const { url } = await companionDownload();
+    companionStep.set('todo', 'The companion app isn\'t installed yet. It\'s a small download (about 3 MB).',
+      link('Download companion', url), link2('Other platforms', RELEASES_URL));
+    howto.textContent = await companionHowTo();
     howto.hidden = false;
     companionPoll = setTimeout(checkCompanion, 3000);
     return;
@@ -196,7 +196,6 @@ async function checkCompanion() {
   }
   const { tools } = res;
   const notes = [`Companion ${res.version} is installed.`];
-  if (!tools.ffmpeg) notes.push('ffmpeg wasn\'t found, so videos without captions can\'t be transcribed yet.');
   if (!tools.ytdlp) {
     companionStep.set('todo', `${notes.join(' ')} It still needs to download yt-dlp (about 40 MB, one time).`,
       button('Download now', async () => {
@@ -208,7 +207,7 @@ async function checkCompanion() {
     return;
   }
   notes.push(`yt-dlp ${tools.ytdlp}${tools.jsRuntime ? ` with ${tools.jsRuntime}` : ''} is ready.`);
-  companionStep.set(tools.ffmpeg ? 'ok' : 'todo', notes.join(' '));
+  companionStep.set('ok', notes.join(' '));
 }
 
 // ---- Focus settings ----
